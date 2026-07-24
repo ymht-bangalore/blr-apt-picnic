@@ -31,6 +31,7 @@ export interface CoordinatorMahatma {
     gender?: string;
     pickupPointName: string;
     pickupPointSlug: string;
+    originalPickupPoint?: string;
     attended: boolean;
     attendedAt?: string | null;
     registrationStatus: string;
@@ -53,6 +54,11 @@ export interface PickupPointStat {
 export function getPickupPointSlug(nameOrId: string): string {
     if (!nameOrId) return 'unknown';
     const clean = nameOrId.toLowerCase().trim();
+
+    // Iskcon mahatmas board from Mysore Bank (Majestic)
+    if (clean.includes('iskcon')) {
+        return 'mysore-bank';
+    }
 
     // Check matching against defined config
     const matched = publicConfig.pickupPoints.find(
@@ -207,6 +213,7 @@ export function processPickupPointStats(
                     gender: person.gender,
                     pickupPointName: statsMap[slug].name,
                     pickupPointSlug: slug,
+                    originalPickupPoint: rawPointName,
                     attended: isAttended,
                     attendedAt: person.attended_at,
                     registrationStatus: sub.status,
@@ -225,6 +232,9 @@ export function processPickupPointStats(
     Object.values(statsMap).forEach(stat => {
         stat.mahatmas.sort((a, b) => a.name.localeCompare(b.name, undefined, {sensitivity: 'base'}));
     });
+
+    // Iskcon route is merged into Mysore Bank for coordinators, remove standalone iskcon card
+    delete statsMap['iskcon'];
 
     return statsMap;
 }
