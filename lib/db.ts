@@ -1,9 +1,10 @@
 import {supabase, isSupabaseConfigured} from './supabase';
+import {ACTIVE_PICNIC_ID, AgeGroupValue, getDefaultAdultAgeGroup, publicConfig} from './publicConfig';
 
 export interface Mahatma {
     name: string;
     mobile: string;
-    ageGroup: 'less-8' | 'more-8' | '';
+    ageGroup: AgeGroupValue;
     gender?: string;
 }
 
@@ -75,7 +76,7 @@ export async function createPendingRegistration(
         processedPeople.push({
             name: toTitleCase(cleanName),
             mobile: cleanMobile,
-            ageGroup: person.ageGroup || 'more-8'
+            ageGroup: person.ageGroup || getDefaultAdultAgeGroup(publicConfig)
         });
     }
 
@@ -93,12 +94,13 @@ export async function createPendingRegistration(
             ? crypto.randomUUID()
             : `${Date.now()}-${Math.random().toString(36).substring(2, 11)}`;
 
-        // Insert into registrations table with placeholder for screenshot
+        // Insert into registrations table scoped to the active picnic
         const {error: insertError} = await supabase
             .from('registrations')
             .insert([
                 {
                     id: registrationId,
+                    picnic_id: ACTIVE_PICNIC_ID,
                     people: processedPeople,
                     amount,
                     pickup_point: pickupPoint,
@@ -157,7 +159,7 @@ export async function uploadPaymentScreenshot(
             .substring(0, screenshotFile.name.lastIndexOf('.'))
             .replace(/[^a-zA-Z0-9]/g, '_');
 
-        const filePath = `${Date.now()}_${Math.random().toString(36).substring(2, 11)}_${cleanFileName}.${fileExt}`;
+        const filePath = `${ACTIVE_PICNIC_ID}/${Date.now()}_${Math.random().toString(36).substring(2, 11)}_${cleanFileName}.${fileExt}`;
 
         const {error: uploadError} = await supabase.storage
             .from('screenshots')

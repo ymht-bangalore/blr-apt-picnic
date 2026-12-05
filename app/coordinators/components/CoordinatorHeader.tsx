@@ -39,6 +39,10 @@ export default function CoordinatorHeader({
                                 <ShieldCheckmark24Filled className="w-4 h-4"/>
                                 Coordinator Portal
                             </span>
+                            <span
+                                className="inline-flex items-center px-3 py-1 rounded-full bg-stone-100 text-stone-700 text-xs font-extrabold uppercase tracking-wider border border-stone-200">
+                                {publicConfig.label}
+                            </span>
                         </div>
 
                         <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-stone-900 tracking-tight">

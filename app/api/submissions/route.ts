@@ -1,5 +1,6 @@
 import {NextResponse} from 'next/server';
 import {supabaseAdmin, isAdminSupabaseConfigured} from '@/lib/supabaseAdmin';
+import {ACTIVE_PICNIC_ID} from '@/lib/publicConfig';
 
 /**
  * DELETE /api/submissions?id=<id>
@@ -15,11 +16,12 @@ export async function DELETE(request: Request) {
         }
 
         if (isAdminSupabaseConfigured && supabaseAdmin) {
-            // 1. Fetch current status to ensure only pending items can be cleaned up
+            // 1. Fetch current status to ensure only pending items from the active picnic can be cleaned up
             const {data: existing, error: fetchError} = await supabaseAdmin
                 .from('registrations')
                 .select('status')
                 .eq('id', id)
+                .eq('picnic_id', ACTIVE_PICNIC_ID)
                 .maybeSingle();
 
             if (fetchError) {
@@ -32,11 +34,17 @@ export async function DELETE(request: Request) {
                 return NextResponse.json({success: true});
             }
 
+            if (existing.status !== 'pending') {
+                return NextResponse.json({error: 'Only pending draft registrations can be deleted.'}, {status: 400});
+            }
+
             // 2. Perform the deletion
             const {error: deleteError} = await supabaseAdmin
                 .from('registrations')
                 .delete()
-                .eq('id', id);
+                .eq('id', id)
+                .eq('picnic_id', ACTIVE_PICNIC_ID)
+                .eq('status', 'pending');
 
             if (deleteError) {
                 console.error('Delete registration error:', deleteError);

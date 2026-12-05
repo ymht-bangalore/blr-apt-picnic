@@ -14,18 +14,19 @@ import {
     Call20Filled,
     Print20Regular
 } from '@fluentui/react-icons';
-import {publicConfig} from '@/lib/publicConfig';
+import {AgeGroupValue, getAgeGroupLabel, getPicnicConfig, formatPicnicLabel, isSelfPickup} from '@/lib/publicConfig';
 import {printReceipt} from '@/lib/receipt';
 
 interface Mahatma {
     name: string;
     mobile: string;
-    ageGroup?: 'less-8' | 'more-8';
+    ageGroup?: AgeGroupValue | string;
     gender?: string;
 }
 
 interface Submission {
     id: string;
+    picnic_id?: string;
     created_at: string;
     people: Mahatma[];
     amount: number;
@@ -49,6 +50,7 @@ export default function SubmissionDetailsModal({
                                                }: SubmissionDetailsModalProps) {
     const [updating, setUpdating] = useState(false);
     const [error, setError] = useState('');
+    const picnicConfig = getPicnicConfig(submission.picnic_id);
 
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
@@ -117,7 +119,15 @@ export default function SubmissionDetailsModal({
                 {/* Header */}
                 <div className="flex items-center justify-between p-6 border-b border-stone-100 bg-stone-50/50">
                     <div>
-                        <h3 className="font-extrabold text-stone-950 text-lg tracking-tight">Submission Details</h3>
+                        <div className="flex items-center gap-2">
+                            <h3 className="font-extrabold text-stone-950 text-lg tracking-tight">Submission Details</h3>
+                            {submission.picnic_id && (
+                                <span
+                                    className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-stone-100 text-stone-600 border border-stone-200">
+                                    {formatPicnicLabel(submission.picnic_id)}
+                                </span>
+                            )}
+                        </div>
                         <p className="text-xs font-mono text-stone-500 mt-1 select-all select-none">ID: {submission.id}</p>
                     </div>
                     <button
@@ -216,7 +226,9 @@ export default function SubmissionDetailsModal({
                                 Attendees ({submission.people.length})
                             </h4>
                             <span className="text-xs font-bold text-stone-500">
-                                Fare: ₹{publicConfig.picnicFare}/person
+                                {isSelfPickup(submission.pickup_point)
+                                    ? `Self Mode: ₹${picnicConfig.pricing.selfAdultFare}/person`
+                                    : `Bus: ₹${picnicConfig.pricing.adultFare} / ₹${picnicConfig.pricing.childFare} (child)`}
                             </span>
                         </div>
                         <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
@@ -245,7 +257,7 @@ export default function SubmissionDetailsModal({
                                                 <span className="text-stone-300 select-none">•</span>
                                                 <span
                                                     className="bg-stone-100 text-stone-700 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider select-none">
-                                                    {person.ageGroup === 'less-8' ? 'Age less than 8' : 'Age 8 and above'}
+                                                    {getAgeGroupLabel(person.ageGroup, picnicConfig)}
                                                 </span>
                                                 {/*{person.gender && (*/}
                                                 {/*    <>*/}

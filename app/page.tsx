@@ -2,7 +2,7 @@
 
 import React, {useState, useEffect} from 'react';
 import {createPendingRegistration, uploadPaymentScreenshot, deletePendingRegistration, Mahatma} from '@/lib/db';
-import {publicConfig} from '@/lib/publicConfig';
+import {getAgeGroupLabel, getAttendeeFare, isSelfPickup, publicConfig} from '@/lib/publicConfig';
 import Alert from './components/Alert';
 import {ArrowRight20Filled, Location20Filled} from '@fluentui/react-icons';
 
@@ -17,6 +17,9 @@ import SuccessView from './components/SuccessView';
 import Stepper from './components/Stepper';
 import PickupPointSelector from './components/PickupPointSelector';
 
+const FORM_STORAGE_KEY = `blr_picnic_registration_form_${publicConfig.id}`;
+const PICKUP_STORAGE_KEY = `blr_picnic_pickup_point_${publicConfig.id}`;
+
 export default function RegistrationPage() {
     // Form States
     const [people, setPeople] = useState<Mahatma[]>([{name: '', mobile: '', ageGroup: ''}]);
@@ -25,15 +28,14 @@ export default function RegistrationPage() {
     const [step, setStep] = useState<1 | 2>(1);
     const [isReviewing, setIsReviewing] = useState<boolean>(false);
 
-    const calculateTotalAmount = (peopleList: Mahatma[]) => {
+    const calculateTotalAmount = (peopleList: Mahatma[], selectedPickup: string) => {
         return peopleList.reduce((acc, person) => {
-            if (person.ageGroup === 'less-8') return acc + Math.round(publicConfig.picnicFare / 2);
-            if (person.ageGroup === 'more-8') return acc + publicConfig.picnicFare;
-            return acc;
+            if (!person.ageGroup) return acc;
+            return acc + getAttendeeFare(person.ageGroup, selectedPickup, publicConfig);
         }, 0);
     };
 
-    const totalAmount = calculateTotalAmount(people);
+    const totalAmount = calculateTotalAmount(people, pickupPoint);
 
     // Custom Navigation Helper with Browser History integration
     const navigateTo = (targetStep: 1 | 2, targetIsReviewing: boolean, action: 'push' | 'replace' | 'none' = 'push') => {
@@ -91,7 +93,7 @@ export default function RegistrationPage() {
     // Load form data from sessionStorage on mount
     useEffect(() => {
         if (typeof window !== 'undefined') {
-            const saved = sessionStorage.getItem('blr_picnic_registration_form');
+            const saved = sessionStorage.getItem(FORM_STORAGE_KEY);
             if (saved) {
                 try {
                     const parsed = JSON.parse(saved);
@@ -102,7 +104,7 @@ export default function RegistrationPage() {
                     console.error('Failed to parse saved form details', e);
                 }
             }
-            const savedPickup = sessionStorage.getItem('blr_picnic_pickup_point');
+            const savedPickup = sessionStorage.getItem(PICKUP_STORAGE_KEY);
             if (savedPickup) {
                 const isSavedPickupFull = publicConfig.pickupPoints.find(p => p.name === savedPickup)?.isFull;
                 if (isSavedPickupFull || (publicConfig.busRegistrationClosed && savedPickup !== 'Self')) {
@@ -119,14 +121,14 @@ export default function RegistrationPage() {
     // Save form data to sessionStorage when changes occur
     useEffect(() => {
         if (typeof window !== 'undefined') {
-            sessionStorage.setItem('blr_picnic_registration_form', JSON.stringify(people));
+            sessionStorage.setItem(FORM_STORAGE_KEY, JSON.stringify(people));
         }
     }, [people]);
 
     // Save pickup point to sessionStorage when changes occur
     useEffect(() => {
         if (typeof window !== 'undefined') {
-            sessionStorage.setItem('blr_picnic_pickup_point', pickupPoint);
+            sessionStorage.setItem(PICKUP_STORAGE_KEY, pickupPoint);
         }
     }, [pickupPoint]);
 
@@ -435,8 +437,8 @@ export default function RegistrationPage() {
 
                 // Clear sessionStorage
                 if (typeof window !== 'undefined') {
-                    sessionStorage.removeItem('blr_picnic_registration_form');
-                    sessionStorage.removeItem('blr_picnic_pickup_point');
+                    sessionStorage.removeItem(FORM_STORAGE_KEY);
+                    sessionStorage.removeItem(PICKUP_STORAGE_KEY);
                 }
 
                 // Reset form states so that they are empty if the user revisits
@@ -470,8 +472,8 @@ export default function RegistrationPage() {
         setRegistrationId(null);
         setLastSubmittedData(null);
         if (typeof window !== 'undefined') {
-            sessionStorage.removeItem('blr_picnic_registration_form');
-            sessionStorage.removeItem('blr_picnic_pickup_point');
+            sessionStorage.removeItem(FORM_STORAGE_KEY);
+            sessionStorage.removeItem(PICKUP_STORAGE_KEY);
         }
         navigateTo(1, false, 'replace');
     };
@@ -540,12 +542,8 @@ export default function RegistrationPage() {
                                             {/* Attendees List cards */}
                                             <div className="space-y-3">
                                                 {people.map((person, index) => {
-                                                    const ageLabel = person.ageGroup === 'less-8'
-                                                        ? 'Age less than 8 (Half Price)'
-                                                        : 'Age 8 and above (Full Price)';
-                                                    const personFare = person.ageGroup === 'less-8'
-                                                        ? Math.round(publicConfig.picnicFare / 2)
-                                                        : publicConfig.picnicFare;
+                                                    const ageLabel = getAgeGroupLabel(person.ageGroup, publicConfig);
+                                                    const personFare = getAttendeeFare(person.ageGroup, pickupPoint, publicConfig);
 
                                                     return (
                                                         <div
@@ -587,7 +585,9 @@ export default function RegistrationPage() {
                                                 <div>
                                                     <span className="text-stone-600 font-bold text-xs uppercase block">Total Amount</span>
                                                     <span className="text-xs text-stone-500">
-                                                        Based on age group pricing ({people.length} {people.length === 1 ? 'person' : 'people'})
+                                                        {isSelfPickup(pickupPoint)
+                                                            ? `Self transport pricing (${people.length} ${people.length === 1 ? 'person' : 'people'})`
+                                                            : `Based on age group pricing (${people.length} ${people.length === 1 ? 'person' : 'people'})`}
                                                     </span>
                                                 </div>
                                                 <span className="text-2xl font-black text-stone-950 font-mono">
@@ -635,6 +635,7 @@ export default function RegistrationPage() {
                                         {/* Step 1: Attendee Details Form */}
                                         <MahatmasForm
                                             people={people}
+                                            pickupPoint={pickupPoint}
                                             onChange={handlePeopleChange}
                                             errors={errors}
                                         />
@@ -660,6 +661,7 @@ export default function RegistrationPage() {
                                             amount={totalAmount}
                                             peopleCount={people.length}
                                             mainAttendeeName={people[0]?.name || ''}
+                                            pickupPoint={pickupPoint}
                                         />
                                     </div>
 

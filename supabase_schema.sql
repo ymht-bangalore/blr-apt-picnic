@@ -32,26 +32,25 @@ END $$;
 
 -- 1. Create the registrations table
 -- MIGRATION NOTE FOR EXISTING TABLES:
--- If your registrations table is already created, run the following SQL command:
--- ALTER TABLE public.registrations ADD COLUMN IF NOT EXISTS pickup_point TEXT NOT NULL DEFAULT 'Self';
+-- If your registrations table already exists (e.g. with Jul 2026 data), do NOT recreate the table.
+-- Run `supabase_migration_picnic_id.sql` in the Supabase SQL Editor to safely add `picnic_id`
+-- and tag existing rows as '2026-07' without clearing any data.
 
 CREATE TABLE IF NOT EXISTS public.registrations
 (
-    id
-    UUID
-    PRIMARY
-    KEY
-    DEFAULT
-    gen_random_uuid
-(
-),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    picnic_id TEXT NOT NULL CHECK (length(trim(picnic_id)) > 0), -- e.g. '2026-07', '2026-12'
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     people JSONB NOT NULL, -- Stores array of objects: [{"name": "Mahatma Name", "mobile": "9876543210"}]
-    amount INTEGER NOT NULL, -- Total calculated amount (₹100 * number of people)
+    amount INTEGER NOT NULL, -- Total calculated amount based on age group fare
     pickup_point TEXT NOT NULL DEFAULT 'Self', -- Boarding point for bus or Self
     screenshot_url TEXT NOT NULL, -- URL of the uploaded screenshot
     status TEXT DEFAULT 'pending'::text NOT NULL -- pending, verified, cancelled
-    );
+);
+
+-- Composite index for fast per-picnic filtering ordered by submission time
+CREATE INDEX IF NOT EXISTS idx_registrations_picnic_id_created_at
+    ON public.registrations (picnic_id, created_at DESC);
 
 -- Enable Row Level Security (RLS)
 ALTER TABLE public.registrations ENABLE ROW LEVEL SECURITY;

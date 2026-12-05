@@ -1,13 +1,14 @@
-import {publicConfig} from './publicConfig';
+import {AgeGroupValue, getAgeGroupLabel, getAttendeeFare, getPicnicConfig} from './publicConfig';
 
 interface Mahatma {
     name: string;
     mobile: string;
-    ageGroup?: 'less-8' | 'more-8' | '';
+    ageGroup?: AgeGroupValue | string;
 }
 
 interface Submission {
     id: string;
+    picnic_id?: string;
     created_at: string;
     people: Mahatma[];
     amount: number;
@@ -16,6 +17,7 @@ interface Submission {
 }
 
 export const printReceipt = (sub: Submission) => {
+    const picnicConfig = getPicnicConfig(sub.picnic_id);
     const printWindow = window.open('', '_blank');
     if (!printWindow) {
         alert('Could not open print window. Please allow popups for this site.');
@@ -40,12 +42,8 @@ export const printReceipt = (sub: Submission) => {
     const statusStyle = statusColors[status] || statusColors.pending;
 
     const peopleRows = sub.people.map((person, idx) => {
-        const ageGroupText = person.ageGroup === 'less-8'
-            ? 'Under 8 Years (Half Price)'
-            : '8 Years & Above (Full Price)';
-        const price = person.ageGroup === 'less-8'
-            ? Math.round(publicConfig.picnicFare / 2)
-            : publicConfig.picnicFare;
+        const ageGroupText = getAgeGroupLabel(person.ageGroup, picnicConfig);
+        const price = getAttendeeFare(person.ageGroup, sub.pickup_point, picnicConfig);
 
         return `
             <tr style="border-bottom: 1px solid #f0ebe6;">
@@ -265,9 +263,9 @@ export const printReceipt = (sub: Submission) => {
         <body>
             <div class="receipt-card">
                 <div class="header">
-                    <span class="badge">${publicConfig.badgeText}</span>
+                    <span class="badge">${picnicConfig.badgeText}</span>
                     <h1 class="title">Registration Receipt</h1>
-                    <p class="subtitle">${publicConfig.title}</p>
+                    <p class="subtitle">${picnicConfig.title}</p>
                 </div>
 
                 <table class="meta-table">
@@ -298,10 +296,10 @@ export const printReceipt = (sub: Submission) => {
 
                 <div class="details-box">
                     <h3 class="details-title">Event & Boarding Details</h3>
-                    <div class="details-item"><strong>Date:</strong> ${publicConfig.picnicDate}</div>
+                    <div class="details-item"><strong>Date:</strong> ${picnicConfig.picnicDate}</div>
                     <div class="details-item"><strong>Boarding Point:</strong> 📍 ${sub.pickup_point || 'Self'}</div>
                     <div class="details-item" style="font-size: 12px; color: #8c827a; margin-top: 4px; border-top: 1px solid #fdf1ed; padding-top: 6px;">
-                        <strong>Departure:</strong> ${publicConfig.departureTime}
+                        <strong>Departure:</strong> ${picnicConfig.departureTime}
                     </div>
                 </div>
 

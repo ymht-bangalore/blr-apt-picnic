@@ -11,7 +11,7 @@ import {
     Location20Regular
 } from '@fluentui/react-icons';
 import {Mahatma} from '@/lib/db';
-import {publicConfig} from '@/lib/publicConfig';
+import {getAgeGroupLabel, getAttendeeFare, publicConfig} from '@/lib/publicConfig';
 
 interface SuccessViewProps {
     registrationId: string;
@@ -118,12 +118,8 @@ export default function SuccessView({
                     </h3>
                     <div className="border border-stone-200 rounded-xl divide-y divide-stone-200 overflow-hidden">
                         {people.map((person, index) => {
-                            const ageGroupLabel = person.ageGroup === 'less-8'
-                                ? 'Age less than 8 (Half Price)'
-                                : 'Age 8 and above (Full Price)';
-                            const attendeePrice = person.ageGroup === 'less-8'
-                                ? Math.round(publicConfig.picnicFare / 2)
-                                : publicConfig.picnicFare;
+                            const ageGroupLabel = getAgeGroupLabel(person.ageGroup, publicConfig);
+                            const attendeePrice = getAttendeeFare(person.ageGroup, pickupPoint, publicConfig);
 
                             return (
                                 <div key={index}

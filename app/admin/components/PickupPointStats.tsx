@@ -2,7 +2,7 @@
 
 import React from 'react';
 import {Location20Regular} from '@fluentui/react-icons';
-import {publicConfig} from '@/lib/publicConfig';
+import {getPicnicConfig} from '@/lib/publicConfig';
 
 interface Mahatma {
     name: string;
@@ -22,10 +22,11 @@ interface Submission {
 
 interface PickupPointStatsProps {
     submissions: Submission[];
+    picnicId?: string;
 }
 
-export default function PickupPointStats({submissions}: PickupPointStatsProps) {
-    const pickupPoints = publicConfig.pickupPoints;
+export default function PickupPointStats({submissions, picnicId}: PickupPointStatsProps) {
+    const pickupPoints = getPicnicConfig(picnicId).pickupPoints;
 
     // 1. Filter verified submissions
     const verifiedSubmissions = submissions.filter(s => s.status === 'verified');
@@ -36,6 +37,13 @@ export default function PickupPointStats({submissions}: PickupPointStatsProps) {
         acc[point] = (acc[point] || 0) + (sub.people?.length || 0);
         return acc;
     }, {} as Record<string, number>);
+
+    // Include any historical/custom pickup points present in submissions that aren't in config
+    const configuredNames = new Set(pickupPoints.map(p => p.name));
+    const extraPoints = Object.keys(counts)
+        .filter(name => !configuredNames.has(name))
+        .map(name => ({id: name, name}));
+    const allPickupPoints = [...pickupPoints, ...extraPoints];
 
     // Total verified attendees
     const totalVerifiedAttendees = Object.values(counts).reduce((sum, val) => sum + val, 0);
@@ -70,7 +78,7 @@ export default function PickupPointStats({submissions}: PickupPointStatsProps) {
                     </tr>
                     </thead>
                     <tbody className="divide-y divide-stone-50">
-                    {pickupPoints.map((opt) => {
+                    {allPickupPoints.map((opt) => {
                         const count = counts[opt.name] || 0;
                         return (
                             <tr key={opt.id} className="hover:bg-stone-50/50 transition-colors">

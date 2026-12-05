@@ -3,10 +3,11 @@
 import React, {useRef, useEffect} from 'react';
 import {Add20Regular, Delete20Regular, Person20Regular, Phone20Regular, Dismiss16Regular} from '@fluentui/react-icons';
 import {Mahatma} from '@/lib/db';
-import {publicConfig} from '@/lib/publicConfig';
+import {AgeGroupValue, getAttendeeFare, isSelfPickup, publicConfig} from '@/lib/publicConfig';
 
 interface MahatmasFormProps {
     people: Mahatma[];
+    pickupPoint: string;
     onChange: (updatedPeople: Mahatma[]) => void;
     errors: Array<{ name?: string; mobile?: string; ageGroup?: string }>;
 }
@@ -22,8 +23,9 @@ const toTitleCase = (str: string): string => {
         .join(' ');
 };
 
-export default function MahatmasForm({people, onChange, errors}: MahatmasFormProps) {
+export default function MahatmasForm({people, pickupPoint, onChange, errors}: MahatmasFormProps) {
     const lastItemRef = useRef<HTMLInputElement>(null);
+    const isSelf = isSelfPickup(pickupPoint);
 
     // Focus the name input of the last added person
     useEffect(() => {
@@ -56,7 +58,7 @@ export default function MahatmasForm({people, onChange, errors}: MahatmasFormPro
                     return {...person, name: cleanValue} as Mahatma;
                 }
                 if (field === 'ageGroup') {
-                    return {...person, ageGroup: value as 'less-8' | 'more-8'} as Mahatma;
+                    return {...person, ageGroup: value as AgeGroupValue} as Mahatma;
                 }
                 return {...person, [field]: value} as Mahatma;
             }
@@ -214,43 +216,32 @@ export default function MahatmasForm({people, onChange, errors}: MahatmasFormPro
                                         aria-labelledby={`age-group-label-${index}`}
                                         className="grid grid-cols-1 sm:grid-cols-2 gap-3"
                                     >
-                                        {/* Option 1: Less than 8 */}
-                                        <button
-                                            type="button"
-                                            role="radio"
-                                            aria-checked={person.ageGroup === 'less-8'}
-                                            onClick={() => handleFieldChange(index, 'ageGroup', 'less-8')}
-                                            className={`flex flex-col items-center justify-center p-3 rounded-xl border text-center transition-all duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/20 ${
-                                                person.ageGroup === 'less-8'
-                                                    ? 'bg-primary-light border-primary text-primary shadow-sm ring-1 ring-primary/30 font-bold'
-                                                    : `bg-white text-stone-600 hover:bg-stone-50/50 hover:border-stone-300 ${
-                                                        rowError.ageGroup ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20' : 'border-stone-200'
-                                                    }`
-                                            }`}
-                                        >
-                                            <span className="text-sm block font-medium">Age less than 8</span>
-                                            <span
-                                                className="text-[10px] opacity-90 mt-0.5 font-semibold">Half Price (₹{Math.round(publicConfig.picnicFare / 2)})</span>
-                                        </button>
+                                        {publicConfig.ageGroups.map((opt) => {
+                                            const optionFare = getAttendeeFare(opt.value, pickupPoint, publicConfig);
+                                            const isSelected = person.ageGroup === opt.value;
 
-                                        {/* Option 2: 8 and above */}
-                                        <button
-                                            type="button"
-                                            role="radio"
-                                            aria-checked={person.ageGroup === 'more-8'}
-                                            onClick={() => handleFieldChange(index, 'ageGroup', 'more-8')}
-                                            className={`flex flex-col items-center justify-center p-3 rounded-xl border text-center transition-all duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/20 ${
-                                                person.ageGroup === 'more-8'
-                                                    ? 'bg-primary-light border-primary text-primary shadow-sm ring-1 ring-primary/30 font-bold'
-                                                    : `bg-white text-stone-600 hover:bg-stone-50/50 hover:border-stone-300 ${
-                                                        rowError.ageGroup ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20' : 'border-stone-200'
-                                                    }`
-                                            }`}
-                                        >
-                                            <span className="text-sm block font-medium">Age 8 and above</span>
-                                            <span
-                                                className="text-[10px] opacity-90 mt-0.5 font-semibold">Full Price (₹{publicConfig.picnicFare})</span>
-                                        </button>
+                                            return (
+                                                <button
+                                                    key={opt.value}
+                                                    type="button"
+                                                    role="radio"
+                                                    aria-checked={isSelected}
+                                                    onClick={() => handleFieldChange(index, 'ageGroup', opt.value)}
+                                                    className={`flex flex-col items-center justify-center p-3 rounded-xl border text-center transition-all duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/20 ${
+                                                        isSelected
+                                                            ? 'bg-primary-light border-primary text-primary shadow-sm ring-1 ring-primary/30 font-bold'
+                                                            : `bg-white text-stone-600 hover:bg-stone-50/50 hover:border-stone-300 ${
+                                                                rowError.ageGroup ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20' : 'border-stone-200'
+                                                            }`
+                                                    }`}
+                                                >
+                                                    <span className="text-sm block font-medium">{opt.label}</span>
+                                                    <span className="text-[10px] opacity-90 mt-0.5 font-semibold">
+                                                        ₹{optionFare.toLocaleString('en-IN')}{isSelf ? ' (Self Mode)' : ''}
+                                                    </span>
+                                                </button>
+                                            );
+                                        })}
                                     </div>
                                     {rowError.ageGroup && (
                                         <p className="mt-1 text-xs font-semibold text-red-650">{rowError.ageGroup}</p>

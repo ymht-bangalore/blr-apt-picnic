@@ -2,11 +2,12 @@
 
 import React from 'react';
 import {People20Regular} from '@fluentui/react-icons';
+import {AgeGroupValue, getPicnicConfig, isChildAgeGroup} from '@/lib/publicConfig';
 
 interface Mahatma {
     name: string;
     mobile: string;
-    ageGroup?: 'less-8' | 'more-8' | string;
+    ageGroup?: AgeGroupValue | string;
 }
 
 interface Submission {
@@ -21,9 +22,14 @@ interface Submission {
 
 interface AgeStatsProps {
     submissions: Submission[];
+    picnicId?: string;
 }
 
-export default function AgeStats({submissions}: AgeStatsProps) {
+export default function AgeStats({submissions, picnicId}: AgeStatsProps) {
+    const picnicConfig = getPicnicConfig(picnicId);
+    const childOption = picnicConfig.ageGroups.find(g => g.isChild);
+    const adultOption = picnicConfig.ageGroups.find(g => !g.isChild);
+
     // 1. Filter verified submissions
     const verifiedSubmissions = submissions.filter(s => s.status === 'verified');
 
@@ -33,7 +39,7 @@ export default function AgeStats({submissions}: AgeStatsProps) {
 
     verifiedSubmissions.forEach(sub => {
         sub.people?.forEach(person => {
-            if (person.ageGroup === 'less-8') {
+            if (isChildAgeGroup(person.ageGroup)) {
                 childCount++;
             } else {
                 adultCount++;
@@ -75,7 +81,7 @@ export default function AgeStats({submissions}: AgeStatsProps) {
                     <tbody className="divide-y divide-stone-50">
                     <tr className="hover:bg-stone-50/50 transition-colors">
                         <td className="py-2 text-xs font-bold text-stone-700">
-                            Adults / Mahatmas (8+)
+                            {adultOption?.adminStatLabel || 'Adults / Mahatmas'}
                         </td>
                         <td className="py-2 text-xs font-bold text-stone-900 text-right font-mono">
                             {adultCount}
@@ -83,7 +89,7 @@ export default function AgeStats({submissions}: AgeStatsProps) {
                     </tr>
                     <tr className="hover:bg-stone-50/50 transition-colors">
                         <td className="py-2 text-xs font-bold text-stone-700">
-                            Children (Under 8)
+                            {childOption?.adminStatLabel || 'Children'}
                         </td>
                         <td className="py-2 text-xs font-bold text-stone-900 text-right font-mono">
                             {childCount}

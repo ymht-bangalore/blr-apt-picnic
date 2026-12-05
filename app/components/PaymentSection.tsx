@@ -12,15 +12,17 @@ import {
 } from '@fluentui/react-icons';
 import {QRCodeSVG} from 'qrcode.react';
 import {privateConfig} from '@/lib/privateConfig';
+import {isSelfPickup} from '@/lib/publicConfig';
 import Alert from './Alert';
 
 interface PaymentSectionProps {
     amount: number;
     peopleCount: number;
     mainAttendeeName: string;
+    pickupPoint?: string;
 }
 
-export default function PaymentSection({amount, peopleCount, mainAttendeeName}: PaymentSectionProps) {
+export default function PaymentSection({amount, peopleCount, mainAttendeeName, pickupPoint}: PaymentSectionProps) {
     const [copied, setCopied] = useState(false);
     const [showInstructions, setShowInstructions] = useState(false);
     const [showQRModal, setShowQRModal] = useState(false);
@@ -260,7 +262,7 @@ export default function PaymentSection({amount, peopleCount, mainAttendeeName}: 
                         </div>
                         <span
                             className="text-[10px] font-bold text-accent-hover bg-white border border-accent/25 rounded-lg px-2.5 py-1 w-fit self-start sm:self-center shrink-0 shadow-sm">
-                            Inclusive of transportation & food
+                            {isSelfPickup(pickupPoint) ? 'Inclusive of food (Self transport)' : 'Inclusive of transportation & food'}
                         </span>
                     </div>
                 </div>

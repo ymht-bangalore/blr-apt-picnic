@@ -1,9 +1,9 @@
-import {publicConfig, PickupPointOption} from './publicConfig';
+import {AgeGroupValue, publicConfig} from './publicConfig';
 
 export interface RawMahatma {
     name: string;
     mobile: string;
-    ageGroup?: 'less-8' | 'more-8' | '';
+    ageGroup?: AgeGroupValue | string;
     gender?: string;
     attended?: boolean;
     attended_at?: string | null;
@@ -11,6 +11,7 @@ export interface RawMahatma {
 
 export interface SubmissionRecord {
     id: string;
+    picnic_id?: string;
     created_at: string;
     people: RawMahatma[];
     amount: number;
@@ -54,11 +55,6 @@ export interface PickupPointStat {
 export function getPickupPointSlug(nameOrId: string): string {
     if (!nameOrId) return 'unknown';
     const clean = nameOrId.toLowerCase().trim();
-
-    // Iskcon mahatmas board from Mysore Bank (Majestic)
-    if (clean.includes('iskcon')) {
-        return 'mysore-bank';
-    }
 
     // Check matching against defined config
     const matched = publicConfig.pickupPoints.find(
@@ -232,9 +228,6 @@ export function processPickupPointStats(
     Object.values(statsMap).forEach(stat => {
         stat.mahatmas.sort((a, b) => a.name.localeCompare(b.name, undefined, {sensitivity: 'base'}));
     });
-
-    // Iskcon route is merged into Mysore Bank for coordinators, remove standalone iskcon card
-    delete statsMap['iskcon'];
 
     return statsMap;
 }

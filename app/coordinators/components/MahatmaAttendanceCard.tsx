@@ -2,6 +2,7 @@
 
 import React, {useState} from 'react';
 import {CoordinatorMahatma, saveAttendanceToSupabase} from '@/lib/coordinatorDb';
+import {getChildShortLabel, publicConfig} from '@/lib/publicConfig';
 import {
     Call24Filled,
     Checkmark24Filled,
@@ -24,6 +25,7 @@ export default function MahatmaAttendanceCard({
 
     const phoneToCall = mahatma.mobile || mahatma.primaryMobile || '';
     const isPrimaryContact = Boolean(mahatma.mobile);
+    const childBadgeLabel = getChildShortLabel(mahatma.ageGroup, publicConfig);
 
     const handleToggleAttendance = async () => {
         const nextState = !isAttended;
@@ -93,10 +95,10 @@ export default function MahatmaAttendanceCard({
                                 {mahatma.name}
                             </h4>
 
-                            {mahatma.ageGroup === 'less-8' && (
+                            {childBadgeLabel && (
                                 <span
                                     className="px-2 py-0.5 rounded-md bg-purple-100 text-purple-900 text-[11px] font-extrabold uppercase tracking-wider">
-                                    Under 8 yrs
+                                    {childBadgeLabel}
                                 </span>
                             )}
 

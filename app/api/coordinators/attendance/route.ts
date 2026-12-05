@@ -1,6 +1,7 @@
 import {NextResponse} from 'next/server';
 import {supabaseAdmin} from '@/lib/supabaseAdmin';
 import {supabase} from '@/lib/supabase';
+import {ACTIVE_PICNIC_ID} from '@/lib/publicConfig';
 
 export async function POST(request: Request) {
     try {
@@ -19,11 +20,12 @@ export async function POST(request: Request) {
             return NextResponse.json({error: 'Supabase database is not configured.'}, {status: 500});
         }
 
-        // 1. Fetch current registration record
+        // 1. Fetch current registration record (scoped to active picnic)
         const {data: reg, error: fetchError} = await client
             .from('registrations')
             .select('*')
             .eq('id', registrationId)
+            .eq('picnic_id', ACTIVE_PICNIC_ID)
             .single();
 
         if (fetchError || !reg) {
@@ -42,11 +44,12 @@ export async function POST(request: Request) {
             attended_at: attended ? new Date().toISOString() : null,
         };
 
-        // 3. Save back to Supabase
+        // 3. Save back to Supabase (scoped to active picnic)
         const {data: updatedData, error: updateError} = await client
             .from('registrations')
             .update({people})
             .eq('id', registrationId)
+            .eq('picnic_id', ACTIVE_PICNIC_ID)
             .select('*')
             .single();
 

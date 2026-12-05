@@ -1,5 +1,6 @@
 import {NextResponse} from 'next/server';
 import {supabaseAdmin, isAdminSupabaseConfigured} from '@/lib/supabaseAdmin';
+import {ACTIVE_PICNIC_ID, PICNIC_LIST} from '@/lib/publicConfig';
 
 // Common password check helper
 function verifyPassword(request: Request): boolean {
@@ -15,17 +16,44 @@ export async function GET(request: Request) {
         }
 
         if (isAdminSupabaseConfigured && supabaseAdmin) {
-            const {data, error} = await supabaseAdmin
+            const {searchParams} = new URL(request.url);
+            const requestedPicnicId = searchParams.get('picnicId')?.trim() || ACTIVE_PICNIC_ID;
+
+            let query = supabaseAdmin
                 .from('registrations')
                 .select('*')
                 .order('created_at', {ascending: false});
 
-            if (error) {
-                console.error('Database fetch error:', error);
-                return NextResponse.json({error: `Database error: ${error.message}`}, {status: 500});
+            if (requestedPicnicId !== 'all') {
+                query = query.eq('picnic_id', requestedPicnicId);
             }
 
-            return NextResponse.json({submissions: data || []});
+            const [submissionsResult, picnicIdsResult] = await Promise.all([
+                query,
+                supabaseAdmin.from('registrations').select('picnic_id'),
+            ]);
+
+            if (submissionsResult.error) {
+                console.error('Database fetch error:', submissionsResult.error);
+                return NextResponse.json({error: `Database error: ${submissionsResult.error.message}`}, {status: 500});
+            }
+
+            // Combine configured picnics with any picnic_ids discovered in the database
+            const picnicIdSet = new Set<string>(PICNIC_LIST.map(p => p.id));
+            if (picnicIdsResult.data) {
+                for (const row of picnicIdsResult.data) {
+                    if (row.picnic_id) {
+                        picnicIdSet.add(row.picnic_id);
+                    }
+                }
+            }
+            const availablePicnicIds = Array.from(picnicIdSet).sort((a, b) => b.localeCompare(a));
+
+            return NextResponse.json({
+                submissions: submissionsResult.data || [],
+                picnicId: requestedPicnicId,
+                availablePicnicIds,
+            });
         }
 
         return NextResponse.json({error: 'Supabase database is not configured.'}, {status: 500});

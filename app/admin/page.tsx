@@ -1,6 +1,6 @@
 'use client';
 
-import React, {useState, useEffect, startTransition} from 'react';
+import React, {useState, useEffect, useRef, startTransition} from 'react';
 import {
     ArrowClockwise24Regular,
     ArrowExit24Regular,
@@ -16,7 +16,8 @@ import {
     Print24Regular,
     ArrowSort20Regular,
     ArrowSortUp20Regular,
-    ArrowSortDown20Regular
+    ArrowSortDown20Regular,
+    Calendar20Regular
 } from '@fluentui/react-icons';
 
 // Import subcomponents
@@ -28,16 +29,18 @@ import GenderStats from './components/GenderStats';
 import SubmissionDetailsModal from './components/SubmissionDetailsModal';
 import ScreenshotModal from './components/ScreenshotModal';
 import {printReceipt} from '@/lib/receipt';
+import {ACTIVE_PICNIC_ID, AgeGroupValue, PICNIC_LIST, formatPicnicLabel, getAgeGroupLabel, getPicnicConfig} from '@/lib/publicConfig';
 
 interface Mahatma {
     name: string;
     mobile: string;
-    ageGroup?: 'less-8' | 'more-8';
+    ageGroup?: AgeGroupValue | string;
     gender?: string;
 }
 
 interface Submission {
     id: string;
+    picnic_id?: string;
     created_at: string;
     people: Mahatma[];
     amount: number;
@@ -50,8 +53,13 @@ export default function AdminDashboardPage() {
     const [password, setPassword] = useState<string | null>(null);
     const [isCheckingSession, setIsCheckingSession] = useState(true);
     const [submissions, setSubmissions] = useState<Submission[]>([]);
+    const [selectedPicnicId, setSelectedPicnicId] = useState<string>(ACTIVE_PICNIC_ID);
+    const [availablePicnicIds, setAvailablePicnicIds] = useState<string[]>(() =>
+        PICNIC_LIST.map(p => p.id)
+    );
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
+    const loadRequestIdRef = useRef(0);
 
     // Search and Filter state
     const [searchQuery, setSearchQuery] = useState('');
@@ -79,22 +87,27 @@ export default function AdminDashboardPage() {
         const savedPassword = sessionStorage.getItem('admin_password');
         if (savedPassword) {
             setPassword(savedPassword);
-            loadData(savedPassword);
+            loadData(savedPassword, ACTIVE_PICNIC_ID);
         } else {
             setIsCheckingSession(false);
         }
     }, []);
 
-    const loadData = async (adminPassword: string) => {
+    const loadData = async (adminPassword: string, picnicId: string = selectedPicnicId) => {
+        const requestId = ++loadRequestIdRef.current;
         setLoading(true);
         setError('');
         try {
-            const response = await fetch('/api/admin/submissions', {
+            const response = await fetch(`/api/admin/submissions?picnicId=${encodeURIComponent(picnicId)}`, {
                 method: 'GET',
                 headers: {
                     'x-admin-password': adminPassword,
                 },
             });
+
+            if (requestId !== loadRequestIdRef.current) {
+                return;
+            }
 
             if (response.status === 401) {
                 // Token expired / wrong
@@ -103,23 +116,42 @@ export default function AdminDashboardPage() {
                 setError('Session expired. Please log in again.');
             } else if (response.ok) {
                 const data = await response.json();
+                if (requestId !== loadRequestIdRef.current) {
+                    return;
+                }
                 setSubmissions(data.submissions || []);
+                if (Array.isArray(data.availablePicnicIds) && data.availablePicnicIds.length > 0) {
+                    setAvailablePicnicIds(data.availablePicnicIds);
+                }
             } else {
                 const data = await response.json();
                 setError(data.error || 'Failed to fetch submissions.');
             }
         } catch (err: any) {
-            setError('Network error occurred. Please verify server connection.');
+            if (requestId === loadRequestIdRef.current) {
+                setError('Network error occurred. Please verify server connection.');
+            }
         } finally {
-            setLoading(false);
-            setIsCheckingSession(false);
+            if (requestId === loadRequestIdRef.current) {
+                setLoading(false);
+                setIsCheckingSession(false);
+            }
+        }
+    };
+
+    const handlePicnicChange = (nextPicnicId: string) => {
+        setSelectedPicnicId(nextPicnicId);
+        setSelectedSubmission(null);
+        setSubmissions([]);
+        if (password) {
+            loadData(password, nextPicnicId);
         }
     };
 
     const handleLoginSuccess = (validPassword: string) => {
         sessionStorage.setItem('admin_password', validPassword);
         setPassword(validPassword);
-        loadData(validPassword);
+        loadData(validPassword, selectedPicnicId);
     };
 
     const handleLogout = () => {
@@ -193,11 +225,13 @@ export default function AdminDashboardPage() {
 
         // 1. Compile CSV rows with all attendees
         const rows: string[][] = [
-            ['S.No', 'Attendee Name', 'Gender', 'Attendee Age Group', 'Attendee Mobile', 'Pickup Point', 'Primary Contact Name', 'Primary Contact Mobile', 'Fare Paid (₹)', 'Verification Status', 'Submission Date']
+            ['S.No', 'Picnic', 'Attendee Name', 'Gender', 'Attendee Age Group', 'Attendee Mobile', 'Pickup Point', 'Primary Contact Name', 'Primary Contact Mobile', 'Fare Paid (₹)', 'Verification Status', 'Submission Date']
         ];
 
         let counter = 1;
         filteredSubmissions.forEach(sub => {
+            const subPicnicConfig = getPicnicConfig(sub.picnic_id || selectedPicnicId);
+            const picnicLabel = formatPicnicLabel(sub.picnic_id || selectedPicnicId);
             const primaryContact = sub.people[0]?.name || 'N/A';
             const primaryMobile = sub.people[0]?.mobile || 'N/A';
             const fare = sub.amount;
@@ -210,12 +244,11 @@ export default function AdminDashboardPage() {
             const pickupPoint = sub.pickup_point || 'Self';
 
             sub.people.forEach(person => {
-                const ageGroupText = person.ageGroup === 'less-8'
-                    ? 'Age less than 8'
-                    : 'Age 8 and above';
+                const ageGroupText = getAgeGroupLabel(person.ageGroup, subPicnicConfig);
 
                 rows.push([
                     counter.toString(),
+                    picnicLabel,
                     person.name,
                     person.gender || 'Unspecified',
                     ageGroupText,
@@ -243,7 +276,7 @@ export default function AdminDashboardPage() {
         link.setAttribute('href', url);
 
         const dateStamp = new Date().toISOString().split('T')[0];
-        link.setAttribute('download', `picnic_attendees_${statusFilter}_${dateStamp}.csv`);
+        link.setAttribute('download', `picnic_attendees_${selectedPicnicId}_${statusFilter}_${dateStamp}.csv`);
         link.style.visibility = 'hidden';
 
         document.body.appendChild(link);
@@ -316,9 +349,31 @@ export default function AdminDashboardPage() {
                         </p>
                     </div>
 
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                        {/* Picnic Selector */}
+                        <div
+                            className="flex items-center gap-2 bg-white border border-stone-200 rounded-2xl px-3.5 py-2 shadow-sm">
+                            <Calendar20Regular className="w-5 h-5 text-primary shrink-0"/>
+                            <label htmlFor="admin-picnic-selector" className="sr-only">
+                                Select Picnic
+                            </label>
+                            <select
+                                id="admin-picnic-selector"
+                                value={selectedPicnicId}
+                                onChange={(e) => handlePicnicChange(e.target.value)}
+                                disabled={loading}
+                                className="bg-transparent text-sm font-bold text-stone-800 pr-2 py-0.5 focus:outline-none cursor-pointer disabled:opacity-50"
+                            >
+                                {availablePicnicIds.map((id) => (
+                                    <option key={id} value={id}>
+                                        {formatPicnicLabel(id)}{id === ACTIVE_PICNIC_ID ? ' (Active)' : ''}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+
                         <button
-                            onClick={() => loadData(password)}
+                            onClick={() => loadData(password, selectedPicnicId)}
                             disabled={loading}
                             className="p-3 bg-white hover:bg-stone-50 text-stone-700 border border-stone-200 rounded-2xl shadow-sm transition-all duration-200 flex items-center justify-center cursor-pointer disabled:opacity-50"
                             title="Refresh Registrations"
@@ -336,13 +391,33 @@ export default function AdminDashboardPage() {
                     </div>
                 </div>
 
+                {/* Archived Picnic Notice */}
+                {selectedPicnicId !== ACTIVE_PICNIC_ID && (
+                    <div
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-3.5 bg-amber-50 border border-amber-200 rounded-2xl text-amber-900 text-sm">
+                        <div className="flex items-center gap-2 font-semibold">
+                            <Calendar20Regular className="w-5 h-5 text-amber-700 shrink-0"/>
+                            <span>
+                                Viewing archived registrations for <strong>{formatPicnicLabel(selectedPicnicId)}</strong> ({selectedPicnicId}).
+                            </span>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => handlePicnicChange(ACTIVE_PICNIC_ID)}
+                            className="px-3.5 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors cursor-pointer self-start sm:self-auto shrink-0"
+                        >
+                            Switch to {formatPicnicLabel(ACTIVE_PICNIC_ID)} (Active)
+                        </button>
+                    </div>
+                )}
+
                 {/* Stats Panel */}
                 <AdminStats submissions={submissions}/>
 
                 {/* Analytics Section (Side-by-Side Cards) */}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-start">
-                    <PickupPointStats submissions={submissions}/>
-                    <AgeStats submissions={submissions}/>
+                    <PickupPointStats submissions={submissions} picnicId={selectedPicnicId}/>
+                    <AgeStats submissions={submissions} picnicId={selectedPicnicId}/>
                     <GenderStats submissions={submissions}/>
                 </div>
 
