@@ -31,6 +31,7 @@ interface Submission {
     people: Mahatma[];
     amount: number;
     pickup_point?: string;
+    residential_area?: string | null;
     screenshot_url: string;
     status: string;
 }
@@ -163,9 +164,11 @@ export default function SubmissionDetailsModal({
                         </div>
                     </div>
 
-                    {/* Selected Boarding Point Card */}
+                    {/* Selected Boarding Point & Residential Area Card */}
                     <div
-                        className="bg-[#FDF7F0] border border-accent/20 p-4 rounded-2xl text-sm flex items-center justify-between gap-3 shadow-sm">
+                        className={`bg-[#FDF7F0] border border-accent/20 p-4 rounded-2xl text-sm grid gap-4 shadow-sm ${
+                            submission.residential_area ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
+                        }`}>
                         <div className="space-y-1">
                             <span className="text-stone-600 text-xs font-bold uppercase tracking-wider block">Boarding / Pickup Point</span>
                             <div
@@ -173,6 +176,15 @@ export default function SubmissionDetailsModal({
                                 📍 {submission.pickup_point || 'Self'}
                             </div>
                         </div>
+                        {submission.residential_area && (
+                            <div className="space-y-1 sm:border-l sm:border-accent/20 sm:pl-4">
+                                <span className="text-stone-600 text-xs font-bold uppercase tracking-wider block">Residential Area</span>
+                                <div
+                                    className="flex items-center gap-1.5 text-stone-900 font-extrabold text-sm sm:text-base">
+                                    🏠 {submission.residential_area}
+                                </div>
+                            </div>
+                        )}
                     </div>
 
                     {/* Admin Status Actions */}

@@ -1,5 +1,6 @@
 import {supabase, isSupabaseConfigured} from './supabase';
 import {ACTIVE_PICNIC_ID, AgeGroupValue, getDefaultAdultAgeGroup, publicConfig} from './publicConfig';
+import {normalizeResidentialArea} from './textUtils';
 
 export interface Mahatma {
     name: string;
@@ -33,7 +34,8 @@ const toTitleCase = (str: string): string => {
 export async function createPendingRegistration(
     people: Mahatma[],
     amount: number,
-    pickupPoint: string
+    pickupPoint: string,
+    residentialArea?: string
 ): Promise<RegistrationResult> {
     // Validate input parameters
     if (people.length === 0) {
@@ -41,6 +43,10 @@ export async function createPendingRegistration(
     }
     if (!pickupPoint || !pickupPoint.trim()) {
         return {success: false, error: 'Please select a pickup point.'};
+    }
+    const normalizedResidentialArea = normalizeResidentialArea(residentialArea || '');
+    if (publicConfig.requireResidentialArea && !normalizedResidentialArea) {
+        return {success: false, error: 'Please enter your residential area.'};
     }
 
     const processedPeople: Mahatma[] = [];
@@ -95,25 +101,56 @@ export async function createPendingRegistration(
             : `${Date.now()}-${Math.random().toString(36).substring(2, 11)}`;
 
         // Insert into registrations table scoped to the active picnic
+        const registrationRecord: Record<string, unknown> = {
+            id: registrationId,
+            picnic_id: ACTIVE_PICNIC_ID,
+            people: processedPeople,
+            amount,
+            pickup_point: pickupPoint,
+            screenshot_url: '', // Empty placeholder as per schema requirement
+            status: 'pending'
+        };
+
+        if (publicConfig.requireResidentialArea || normalizedResidentialArea) {
+            registrationRecord.residential_area = normalizedResidentialArea;
+        }
+
         const {error: insertError} = await supabase
             .from('registrations')
-            .insert([
-                {
-                    id: registrationId,
-                    picnic_id: ACTIVE_PICNIC_ID,
-                    people: processedPeople,
-                    amount,
-                    pickup_point: pickupPoint,
-                    screenshot_url: '', // Empty placeholder as per schema requirement
-                    status: 'pending'
-                }
-            ]);
+            .insert([registrationRecord]);
 
         if (insertError) {
-            console.error('Database Insert Error:', insertError);
+            const errorSummary = [
+                insertError.message,
+                insertError.code ? `code=${insertError.code}` : '',
+                insertError.details ? `details=${insertError.details}` : '',
+                insertError.hint ? `hint=${insertError.hint}` : ''
+            ].filter(Boolean).join(' | ');
+            console.error(`Database Insert Error: ${errorSummary || 'Unknown Supabase error'}`);
+
+            const isMissingResidentialAreaColumn =
+                insertError.code === 'PGRST204' &&
+                insertError.message?.includes('residential_area');
+            const isMissingPicnicIdColumn =
+                insertError.code === 'PGRST204' &&
+                insertError.message?.includes('picnic_id');
+
+            if (isMissingResidentialAreaColumn) {
+                return {
+                    success: false,
+                    error: "Database is missing the 'residential_area' column. Please run supabase_migration_residential_area.sql in Supabase SQL Editor."
+                };
+            }
+            if (isMissingPicnicIdColumn) {
+                return {
+                    success: false,
+                    error: "Database is missing the 'picnic_id' column. Please run supabase_migration_picnic_id.sql in Supabase SQL Editor."
+                };
+            }
+
             return {
                 success: false,
-                error: `Registration initialization failed: ${insertError.message}`
+                error: insertError.message || 'Database insert failed.'
             };
         }
 
@@ -169,7 +206,7 @@ export async function uploadPaymentScreenshot(
             });
 
         if (uploadError) {
-            console.error('Storage Upload Error:', uploadError);
+            console.error(`Storage Upload Error: ${uploadError.message || 'Unknown storage error'}`);
             return {
                 success: false,
                 error: `Screenshot upload failed: ${uploadError.message}. Make sure the 'screenshots' bucket exists in Supabase Storage.`
@@ -190,7 +227,13 @@ export async function uploadPaymentScreenshot(
             .eq('id', registrationId);
 
         if (updateError) {
-            console.error('Database Update Error:', updateError);
+            const errorSummary = [
+                updateError.message,
+                updateError.code ? `code=${updateError.code}` : '',
+                updateError.details ? `details=${updateError.details}` : '',
+                updateError.hint ? `hint=${updateError.hint}` : ''
+            ].filter(Boolean).join(' | ');
+            console.error(`Database Update Error: ${errorSummary || 'Unknown Supabase error'}`);
             return {
                 success: false,
                 error: `Registration update failed: ${updateError.message}`

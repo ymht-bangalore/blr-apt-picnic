@@ -158,7 +158,7 @@ export default function MahatmasForm({people, pickupPoint, onChange, errors}: Ma
                                         )}
                                     </div>
                                     {rowError.name && (
-                                        <p className="mt-1 text-xs font-semibold text-red-650">{rowError.name}</p>
+                                        <p className="mt-1 text-xs font-semibold text-red-600">{rowError.name}</p>
                                     )}
                                 </div>
 
@@ -201,7 +201,7 @@ export default function MahatmasForm({people, pickupPoint, onChange, errors}: Ma
                                         )}
                                     </div>
                                     {rowError.mobile && (
-                                        <p className="mt-1 text-xs font-semibold text-red-650">{rowError.mobile}</p>
+                                        <p className="mt-1 text-xs font-semibold text-red-600">{rowError.mobile}</p>
                                     )}
                                 </div>
 
@@ -244,7 +244,7 @@ export default function MahatmasForm({people, pickupPoint, onChange, errors}: Ma
                                         })}
                                     </div>
                                     {rowError.ageGroup && (
-                                        <p className="mt-1 text-xs font-semibold text-red-650">{rowError.ageGroup}</p>
+                                        <p className="mt-1 text-xs font-semibold text-red-600">{rowError.ageGroup}</p>
                                     )}
                                 </div>
                             </div>

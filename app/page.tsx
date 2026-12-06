@@ -3,8 +3,9 @@
 import React, {useState, useEffect} from 'react';
 import {createPendingRegistration, uploadPaymentScreenshot, deletePendingRegistration, Mahatma} from '@/lib/db';
 import {getAgeGroupLabel, getAttendeeFare, isSelfPickup, publicConfig} from '@/lib/publicConfig';
+import {capitalizeEachWord, normalizeResidentialArea} from '@/lib/textUtils';
 import Alert from './components/Alert';
-import {ArrowRight20Filled, Location20Filled} from '@fluentui/react-icons';
+import {ArrowRight20Filled, Location20Filled, Home20Filled, Edit20Regular} from '@fluentui/react-icons';
 
 // Import Components
 import RegistrationHeader from './components/RegistrationHeader';
@@ -19,11 +20,13 @@ import PickupPointSelector from './components/PickupPointSelector';
 
 const FORM_STORAGE_KEY = `blr_picnic_registration_form_${publicConfig.id}`;
 const PICKUP_STORAGE_KEY = `blr_picnic_pickup_point_${publicConfig.id}`;
+const RESIDENTIAL_AREA_STORAGE_KEY = `blr_picnic_residential_area_${publicConfig.id}`;
 
 export default function RegistrationPage() {
     // Form States
     const [people, setPeople] = useState<Mahatma[]>([{name: '', mobile: '', ageGroup: ''}]);
     const [pickupPoint, setPickupPoint] = useState<string>(publicConfig.busRegistrationClosed ? 'Self' : '');
+    const [residentialArea, setResidentialArea] = useState<string>('');
     const [screenshot, setScreenshot] = useState<File | null>(null);
     const [step, setStep] = useState<1 | 2>(1);
     const [isReviewing, setIsReviewing] = useState<boolean>(false);
@@ -115,6 +118,10 @@ export default function RegistrationPage() {
             } else if (publicConfig.busRegistrationClosed) {
                 setPickupPoint('Self');
             }
+            const savedResidentialArea = sessionStorage.getItem(RESIDENTIAL_AREA_STORAGE_KEY);
+            if (savedResidentialArea) {
+                setResidentialArea(capitalizeEachWord(savedResidentialArea));
+            }
         }
     }, []);
 
@@ -132,9 +139,17 @@ export default function RegistrationPage() {
         }
     }, [pickupPoint]);
 
+    // Save residential area to sessionStorage when changes occur
+    useEffect(() => {
+        if (typeof window !== 'undefined') {
+            sessionStorage.setItem(RESIDENTIAL_AREA_STORAGE_KEY, residentialArea);
+        }
+    }, [residentialArea]);
+
     // Validation States
     const [errors, setErrors] = useState<Array<{ name?: string; mobile?: string; ageGroup?: string }>>([]);
     const [pickupPointError, setPickupPointError] = useState<string>('');
+    const [residentialAreaError, setResidentialAreaError] = useState<string>('');
     const [screenshotError, setScreenshotError] = useState<string>('');
     const [generalError, setGeneralError] = useState<string>('');
 
@@ -145,6 +160,7 @@ export default function RegistrationPage() {
         people: Mahatma[];
         amount: number;
         pickupPoint: string;
+        residentialArea?: string;
     } | null>(null);
 
     // Two-step registration states
@@ -154,14 +170,17 @@ export default function RegistrationPage() {
     const [lastSubmittedData, setLastSubmittedData] = useState<{
         people: Mahatma[];
         pickupPoint: string;
+        residentialArea: string;
     } | null>(null);
 
     // Initialize pending registration in the database when the payment step is loaded
     useEffect(() => {
-        if (step === 2 && !isInitializingRegistration) {
+        if (step === 2 && !isInitializingRegistration && !initError) {
+            const normalizedArea = normalizeResidentialArea(residentialArea);
             const hasChanged = () => {
                 if (!lastSubmittedData) return false;
                 if (pickupPoint !== lastSubmittedData.pickupPoint) return true;
+                if (normalizedArea !== lastSubmittedData.residentialArea) return true;
                 if (people.length !== lastSubmittedData.people.length) return true;
                 for (let i = 0; i < people.length; i++) {
                     const current = people[i];
@@ -193,12 +212,13 @@ export default function RegistrationPage() {
 
                     // If we don't have a registrationId (first time or after delete), create one
                     if (!currentRegId) {
-                        const result = await createPendingRegistration(people, totalAmount, pickupPoint);
+                        const result = await createPendingRegistration(people, totalAmount, pickupPoint, normalizedArea);
                         if (result.success && result.registrationId) {
                             setRegistrationId(result.registrationId);
                             setLastSubmittedData({
                                 people: JSON.parse(JSON.stringify(people)), // Deep copy
-                                pickupPoint
+                                pickupPoint,
+                                residentialArea: normalizedArea
                             });
                         } else {
                             setInitError(result.error || 'Failed to initialize registration.');
@@ -216,7 +236,7 @@ export default function RegistrationPage() {
                 initRegistration();
             }
         }
-    }, [step, registrationId, people, totalAmount, pickupPoint, isInitializingRegistration, lastSubmittedData]);
+    }, [step, registrationId, people, totalAmount, pickupPoint, residentialArea, isInitializingRegistration, initError, lastSubmittedData]);
 
     // Reset initError when returning to step 1 (editing details)
     useEffect(() => {
@@ -265,6 +285,19 @@ export default function RegistrationPage() {
             return false;
         }
         setPickupPointError('');
+        return true;
+    };
+
+    const validateResidentialArea = (): boolean => {
+        if (!publicConfig.requireResidentialArea) {
+            setResidentialAreaError('');
+            return true;
+        }
+        if (!residentialArea || !residentialArea.trim()) {
+            setResidentialAreaError('Please enter your residential area.');
+            return false;
+        }
+        setResidentialAreaError('');
         return true;
     };
 
@@ -324,8 +357,12 @@ export default function RegistrationPage() {
     };
     const handleNextStep = () => {
         const isPickupValid = validatePickupPoint();
+        const isResidentialAreaValid = validateResidentialArea();
         const isAttendeesValid = validateAttendees();
-        if (isPickupValid && isAttendeesValid) {
+        if (isPickupValid && isResidentialAreaValid && isAttendeesValid) {
+            if (publicConfig.requireResidentialArea) {
+                setResidentialArea(normalizeResidentialArea(residentialArea));
+            }
             navigateTo(1, true, 'push');
             setTimeout(() => {
                 const element = document.getElementById('registration-form');
@@ -351,8 +388,12 @@ export default function RegistrationPage() {
             }
         } else if (targetStep === 2) {
             const isPickupValid = validatePickupPoint();
+            const isResidentialAreaValid = validateResidentialArea();
             const isAttendeesValid = validateAttendees();
-            if (isPickupValid && isAttendeesValid) {
+            if (isPickupValid && isResidentialAreaValid && isAttendeesValid) {
+                if (publicConfig.requireResidentialArea) {
+                    setResidentialArea(normalizeResidentialArea(residentialArea));
+                }
                 if (!isReviewing) {
                     navigateTo(1, true, 'push');
                     setTimeout(() => {
@@ -382,8 +423,9 @@ export default function RegistrationPage() {
         setGeneralError('');
 
         const isPickupValid = validatePickupPoint();
+        const isResidentialAreaValid = validateResidentialArea();
         const isAttendeesValid = validateAttendees();
-        if (!isPickupValid || !isAttendeesValid) {
+        if (!isPickupValid || !isResidentialAreaValid || !isAttendeesValid) {
             setStep(1);
             setTimeout(() => {
                 const firstErrorEl = document.querySelector('.border-red-400') || document.querySelector('.border-red-500');
@@ -428,25 +470,30 @@ export default function RegistrationPage() {
             const result = await uploadPaymentScreenshot(registrationId, screenshot!);
 
             if (result.success) {
+                const normalizedArea = normalizeResidentialArea(residentialArea);
                 setSubmissionResult({
                     registrationId: registrationId,
                     people: [...people],
                     amount,
-                    pickupPoint: pickupPoint
+                    pickupPoint: pickupPoint,
+                    residentialArea: normalizedArea || undefined
                 });
 
                 // Clear sessionStorage
                 if (typeof window !== 'undefined') {
                     sessionStorage.removeItem(FORM_STORAGE_KEY);
                     sessionStorage.removeItem(PICKUP_STORAGE_KEY);
+                    sessionStorage.removeItem(RESIDENTIAL_AREA_STORAGE_KEY);
                 }
 
                 // Reset form states so that they are empty if the user revisits
                 setPeople([{name: '', mobile: '', ageGroup: ''}]);
-                setPickupPoint('');
+                setPickupPoint(publicConfig.busRegistrationClosed ? 'Self' : '');
+                setResidentialArea('');
                 setScreenshot(null);
                 setErrors([]);
                 setPickupPointError('');
+                setResidentialAreaError('');
                 setScreenshotError('');
                 setRegistrationId(null);
                 setLastSubmittedData(null);
@@ -462,10 +509,12 @@ export default function RegistrationPage() {
 
     const handleReset = () => {
         setPeople([{name: '', mobile: '', ageGroup: ''}]);
-        setPickupPoint('');
+        setPickupPoint(publicConfig.busRegistrationClosed ? 'Self' : '');
+        setResidentialArea('');
         setScreenshot(null);
         setErrors([]);
         setPickupPointError('');
+        setResidentialAreaError('');
         setScreenshotError('');
         setGeneralError('');
         setSubmissionResult(null);
@@ -474,6 +523,7 @@ export default function RegistrationPage() {
         if (typeof window !== 'undefined') {
             sessionStorage.removeItem(FORM_STORAGE_KEY);
             sessionStorage.removeItem(PICKUP_STORAGE_KEY);
+            sessionStorage.removeItem(RESIDENTIAL_AREA_STORAGE_KEY);
         }
         navigateTo(1, false, 'replace');
     };
@@ -487,6 +537,7 @@ export default function RegistrationPage() {
                     people={submissionResult.people}
                     amount={submissionResult.amount}
                     pickupPoint={submissionResult.pickupPoint}
+                    residentialArea={submissionResult.residentialArea}
                     onReset={handleReset}
                 />
             </div>
@@ -523,9 +574,9 @@ export default function RegistrationPage() {
                                                     details below before proceeding to payment.</p>
                                             </div>
 
-                                            {/* Selected Pickup Point Summary */}
+                                            {/* Selected Pickup Point & Residential Area Summary */}
                                             <div
-                                                className="mb-6 p-4 rounded-xl border border-primary/20 bg-primary-light flex items-center justify-between gap-3 animate-scale-up">
+                                                className="mb-6 p-4 rounded-xl border border-primary/20 bg-primary-light grid grid-cols-1 sm:grid-cols-2 gap-4 animate-scale-up">
                                                 <div className="flex items-center gap-3">
                                                     <div
                                                         className="w-10 h-10 rounded-xl bg-white border border-primary/10 flex items-center justify-center text-primary shrink-0 shadow-sm">
@@ -537,6 +588,19 @@ export default function RegistrationPage() {
                                                         <p className="text-sm font-extrabold text-stone-900">{pickupPoint}</p>
                                                     </div>
                                                 </div>
+                                                {publicConfig.requireResidentialArea && residentialArea && (
+                                                    <div className="flex items-center gap-3 sm:border-l sm:border-primary/15 sm:pl-4">
+                                                        <div
+                                                            className="w-10 h-10 rounded-xl bg-white border border-primary/10 flex items-center justify-center text-primary shrink-0 shadow-sm">
+                                                            <Home20Filled className="w-5 h-5"/>
+                                                        </div>
+                                                        <div>
+                                                            <p className="text-xs text-primary font-bold uppercase tracking-wider">Your
+                                                                Residential Area</p>
+                                                            <p className="text-sm font-extrabold text-stone-900">{residentialArea}</p>
+                                                        </div>
+                                                    </div>
+                                                )}
                                             </div>
 
                                             {/* Attendees List cards */}
@@ -601,8 +665,9 @@ export default function RegistrationPage() {
                                             <button
                                                 type="button"
                                                 onClick={handleBack}
-                                                className="flex-1 py-3.5 px-6 rounded-2xl bg-white hover:bg-stone-50 text-stone-750 font-bold text-sm border border-stone-200 shadow-sm transition-all active:scale-[0.98] cursor-pointer"
+                                                className="flex-1 flex items-center justify-center gap-2 py-3.5 px-6 rounded-2xl bg-white hover:bg-stone-50 text-stone-700 font-bold text-sm border border-stone-200 shadow-sm transition-all active:scale-[0.98] cursor-pointer"
                                             >
+                                                <Edit20Regular className="shrink-0 w-5 h-5"/>
                                                 Edit Details
                                             </button>
                                             <button
@@ -630,6 +695,17 @@ export default function RegistrationPage() {
                                                 }
                                             }}
                                             error={pickupPointError}
+                                            residentialArea={residentialArea}
+                                            onResidentialAreaChange={(val) => {
+                                                setResidentialArea(val);
+                                                if (residentialAreaError) {
+                                                    setResidentialAreaError('');
+                                                }
+                                            }}
+                                            onResidentialAreaBlur={() => {
+                                                setResidentialArea(prev => normalizeResidentialArea(prev));
+                                            }}
+                                            residentialAreaError={residentialAreaError}
                                         />
 
                                         {/* Step 1: Attendee Details Form */}

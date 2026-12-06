@@ -13,8 +13,17 @@ interface Submission {
     people: Mahatma[];
     amount: number;
     pickup_point?: string;
+    residential_area?: string | null;
     status: string;
 }
+
+const escapeHtml = (value: string): string =>
+    value
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 
 export const printReceipt = (sub: Submission) => {
     const picnicConfig = getPicnicConfig(sub.picnic_id);
@@ -297,7 +306,8 @@ export const printReceipt = (sub: Submission) => {
                 <div class="details-box">
                     <h3 class="details-title">Event & Boarding Details</h3>
                     <div class="details-item"><strong>Date:</strong> ${picnicConfig.picnicDate}</div>
-                    <div class="details-item"><strong>Boarding Point:</strong> 📍 ${sub.pickup_point || 'Self'}</div>
+                    <div class="details-item"><strong>Boarding Point:</strong> 📍 ${escapeHtml(sub.pickup_point || 'Self')}</div>
+                    ${sub.residential_area ? `<div class="details-item"><strong>Residential Area:</strong> 🏠 ${escapeHtml(sub.residential_area)}</div>` : ''}
                     <div class="details-item" style="font-size: 12px; color: #8c827a; margin-top: 4px; border-top: 1px solid #fdf1ed; padding-top: 6px;">
                         <strong>Departure:</strong> ${picnicConfig.departureTime}
                     </div>

@@ -35,6 +35,7 @@ END $$;
 -- If your registrations table already exists (e.g. with Jul 2026 data), do NOT recreate the table.
 -- Run `supabase_migration_picnic_id.sql` in the Supabase SQL Editor to safely add `picnic_id`
 -- and tag existing rows as '2026-07' without clearing any data.
+-- Run `supabase_migration_residential_area.sql` to safely add `residential_area` for Dec 2026+.
 
 CREATE TABLE IF NOT EXISTS public.registrations
 (
@@ -44,6 +45,7 @@ CREATE TABLE IF NOT EXISTS public.registrations
     people JSONB NOT NULL, -- Stores array of objects: [{"name": "Mahatma Name", "mobile": "9876543210"}]
     amount INTEGER NOT NULL, -- Total calculated amount based on age group fare
     pickup_point TEXT NOT NULL DEFAULT 'Self', -- Boarding point for bus or Self
+    residential_area TEXT, -- Residential area entered by registrant (used to plan final pickup points)
     screenshot_url TEXT NOT NULL, -- URL of the uploaded screenshot
     status TEXT DEFAULT 'pending'::text NOT NULL -- pending, verified, cancelled
 );

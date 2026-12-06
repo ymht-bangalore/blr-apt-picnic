@@ -47,6 +47,8 @@ export interface PicnicConfig {
     closedNotice: NoticeConfig;
     busRegistrationClosed: boolean;
     busNotice: NoticeConfig;
+    requireResidentialArea?: boolean;
+    pickupPointNote?: string;
     pickupPoints: PickupPointOption[];
 }
 
@@ -102,6 +104,7 @@ export const PICNICS: Record<string, PicnicConfig> = {
         closedNotice: DEFAULT_CLOSED_NOTICE,
         busRegistrationClosed: true,
         busNotice: DEFAULT_BUS_NOTICE,
+        requireResidentialArea: false,
         pickupPoints: [
             {id: 'akshay-nagar', name: 'Akshay Nagar (NRI Layout)', isFull: false},
             {id: 'hedge-nagar', name: 'Hedge Nagar', isFull: false},
@@ -157,8 +160,11 @@ export const PICNICS: Record<string, PicnicConfig> = {
         busRegistrationClosed: false,
         busNotice: DEFAULT_BUS_NOTICE,
 
+        requireResidentialArea: true,
+        pickupPointNote: "Note: Final pickup points will be decided based on the number of registrations from nearby areas.",
+
         pickupPoints: [
-            {id: 'majestic', name: 'Majestic (Mysore Bank)', isFull: false},
+            // {id: 'majestic', name: 'Majestic (Mysore Bank)', isFull: false},
             {id: 'hegde-nagar', name: 'Hegde Nagar', isFull: false},
             {id: 'yeshvantpur-iskcon', name: 'Yeshvantpur (ISKCON)', isFull: false},
             {id: 'self', name: 'Self', isFull: false},

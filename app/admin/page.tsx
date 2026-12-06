@@ -24,6 +24,7 @@ import {
 import AdminLogin from './components/AdminLogin';
 import AdminStats from './components/AdminStats';
 import PickupPointStats from './components/PickupPointStats';
+import ResidentialAreaStats from './components/ResidentialAreaStats';
 import AgeStats from './components/AgeStats';
 import GenderStats from './components/GenderStats';
 import SubmissionDetailsModal from './components/SubmissionDetailsModal';
@@ -45,6 +46,7 @@ interface Submission {
     people: Mahatma[];
     amount: number;
     pickup_point?: string;
+    residential_area?: string | null;
     screenshot_url: string;
     status: string;
 }
@@ -225,7 +227,7 @@ export default function AdminDashboardPage() {
 
         // 1. Compile CSV rows with all attendees
         const rows: string[][] = [
-            ['S.No', 'Picnic', 'Attendee Name', 'Gender', 'Attendee Age Group', 'Attendee Mobile', 'Pickup Point', 'Primary Contact Name', 'Primary Contact Mobile', 'Fare Paid (₹)', 'Verification Status', 'Submission Date']
+            ['S.No', 'Picnic', 'Attendee Name', 'Gender', 'Attendee Age Group', 'Attendee Mobile', 'Pickup Point', 'Residential Area', 'Primary Contact Name', 'Primary Contact Mobile', 'Fare Paid (₹)', 'Verification Status', 'Submission Date']
         ];
 
         let counter = 1;
@@ -242,6 +244,7 @@ export default function AdminDashboardPage() {
                 year: 'numeric'
             });
             const pickupPoint = sub.pickup_point || 'Self';
+            const residentialArea = sub.residential_area || '';
 
             sub.people.forEach(person => {
                 const ageGroupText = getAgeGroupLabel(person.ageGroup, subPicnicConfig);
@@ -254,6 +257,7 @@ export default function AdminDashboardPage() {
                     ageGroupText,
                     person.mobile || '',
                     pickupPoint,
+                    residentialArea,
                     primaryContact,
                     primaryMobile,
                     fare.toString(),
@@ -293,8 +297,9 @@ export default function AdminDashboardPage() {
             const anyAttendeeMatch = sub.people?.some(p =>
                 p.name.toLowerCase().includes(searchQuery.toLowerCase()) || (p.mobile || '').includes(searchQuery)
             ) || false;
+            const areaMatch = (sub.residential_area || '').toLowerCase().includes(searchQuery.toLowerCase());
 
-            const matchesSearch = nameMatch || phoneMatch || anyAttendeeMatch;
+            const matchesSearch = nameMatch || phoneMatch || anyAttendeeMatch || areaMatch;
             const matchesStatus = statusFilter === 'all' || sub.status === statusFilter;
 
             return matchesSearch && matchesStatus;
@@ -415,11 +420,23 @@ export default function AdminDashboardPage() {
                 <AdminStats submissions={submissions}/>
 
                 {/* Analytics Section (Side-by-Side Cards) */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-start">
-                    <PickupPointStats submissions={submissions} picnicId={selectedPicnicId}/>
-                    <AgeStats submissions={submissions} picnicId={selectedPicnicId}/>
-                    <GenderStats submissions={submissions}/>
-                </div>
+                {(() => {
+                    const showResidentialAreaStats =
+                        Boolean(getPicnicConfig(selectedPicnicId).requireResidentialArea) ||
+                        submissions.some(s => Boolean(s.residential_area?.trim()));
+
+                    return (
+                        <div
+                            className={`grid grid-cols-1 md:grid-cols-2 ${
+                                showResidentialAreaStats ? 'lg:grid-cols-2' : 'lg:grid-cols-3'
+                            } gap-6 items-start`}>
+                            <PickupPointStats submissions={submissions} picnicId={selectedPicnicId}/>
+                            {showResidentialAreaStats && <ResidentialAreaStats submissions={submissions}/>}
+                            <AgeStats submissions={submissions} picnicId={selectedPicnicId}/>
+                            <GenderStats submissions={submissions}/>
+                        </div>
+                    );
+                })()}
 
                 {/* Filter, Search & Table Container */}
                 <div className="bg-white rounded-3xl border border-stone-150 shadow-sm overflow-hidden">
@@ -435,7 +452,7 @@ export default function AdminDashboardPage() {
               </span>
                             <input
                                 type="text"
-                                placeholder="Search by name or mobile..."
+                                placeholder="Search by name, mobile, or area..."
                                 value={searchQuery}
                                 onChange={(e) => startTransition(() => setSearchQuery(e.target.value))}
                                 className="w-full pl-12 pr-10 py-3 bg-white border border-stone-200 rounded-2xl text-sm placeholder-stone-400 focus:ring-4 focus:ring-primary/10 focus:border-primary transition-all duration-150"
@@ -622,11 +639,17 @@ export default function AdminDashboardPage() {
                                             <td className="py-4 px-6">
                                                 <div className="font-semibold text-stone-900">{person1.name}</div>
                                                 <div className="text-xs text-stone-400 mt-0.5">{person1.mobile}</div>
-                                                <div className="mt-1.5 flex flex-wrap">
+                                                <div className="mt-1.5 flex flex-wrap gap-1.5">
                                                     <span
                                                         className="inline-flex items-center gap-1 text-[10px] font-bold bg-[#FDF1ED] text-primary px-2 py-0.5 rounded border border-primary/20 shadow-sm">
                                                         📍 {sub.pickup_point || 'Self'}
                                                     </span>
+                                                    {sub.residential_area && (
+                                                        <span
+                                                            className="inline-flex items-center gap-1 text-[10px] font-bold bg-stone-100 text-stone-700 px-2 py-0.5 rounded border border-stone-200 shadow-sm">
+                                                            🏠 {sub.residential_area}
+                                                        </span>
+                                                    )}
                                                 </div>
                                             </td>
                                             <td className="py-4 px-6 text-center">

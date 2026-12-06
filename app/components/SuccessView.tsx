@@ -8,7 +8,8 @@ import {
     Print20Regular,
     ArrowCounterclockwise20Regular,
     Info16Regular,
-    Location20Regular
+    Location20Regular,
+    Home20Regular
 } from '@fluentui/react-icons';
 import {Mahatma} from '@/lib/db';
 import {getAgeGroupLabel, getAttendeeFare, publicConfig} from '@/lib/publicConfig';
@@ -18,6 +19,7 @@ interface SuccessViewProps {
     people: Mahatma[];
     amount: number;
     pickupPoint: string;
+    residentialArea?: string;
     onReset: () => void;
 }
 
@@ -26,6 +28,7 @@ export default function SuccessView({
                                         people,
                                         amount,
                                         pickupPoint,
+                                        residentialArea,
                                         onReset
                                     }: SuccessViewProps) {
     useEffect(() => {
@@ -109,6 +112,12 @@ export default function SuccessView({
                         <Location20Regular className="text-accent shrink-0"/>
                         <span>Pickup Point: <strong>{pickupPoint}</strong></span>
                     </div>
+                    {residentialArea && (
+                        <div className="flex items-center gap-2.5 text-stone-850 text-sm">
+                            <Home20Regular className="text-accent shrink-0"/>
+                            <span>Residential Area: <strong>{residentialArea}</strong></span>
+                        </div>
+                    )}
                 </div>
 
                 {/* Registered Attendees */}

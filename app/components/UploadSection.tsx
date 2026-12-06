@@ -149,7 +149,7 @@ export default function UploadSection({
                             <button
                                 type="button"
                                 onClick={clearFile}
-                                className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold text-stone-600 hover:text-red-650 hover:bg-red-50 border border-stone-200 hover:border-red-200 bg-white transition-all shadow-sm cursor-pointer"
+                                className="w-full sm:w-auto flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-sm font-bold text-stone-600 hover:text-red-600 hover:bg-red-50 border border-stone-200 hover:border-red-200 bg-white transition-all shadow-sm cursor-pointer"
                             >
                                 <Delete20Regular className="shrink-0"/>
                                 Remove
