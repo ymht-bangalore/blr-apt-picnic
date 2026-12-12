@@ -57,9 +57,10 @@ export async function GET(request: Request) {
         }
 
         return NextResponse.json({error: 'Supabase database is not configured.'}, {status: 500});
-    } catch (e: any) {
+    } catch (e: unknown) {
+        const message = e instanceof Error ? e.message : 'An unexpected error occurred on the server.';
         return NextResponse.json(
-            {error: e.message || 'An unexpected error occurred on the server.'},
+            {error: message},
             {status: 500}
         );
     }
@@ -71,16 +72,47 @@ export async function PATCH(request: Request) {
             return NextResponse.json({error: 'Unauthorized: Invalid password'}, {status: 401});
         }
 
-        const {id, status} = await request.json();
+        const body = await request.json();
+        const {id, status, people} = body ?? {};
 
-        if (!id || !status) {
-            return NextResponse.json({error: 'Missing required parameters: id and status'}, {status: 400});
+        if (!id || (status === undefined && people === undefined)) {
+            return NextResponse.json(
+                {error: 'Missing required parameters: id and at least one of status or people'},
+                {status: 400}
+            );
+        }
+
+        const updatePayload: Record<string, unknown> = {};
+
+        if (status !== undefined) {
+            if (typeof status !== 'string' || !status.trim()) {
+                return NextResponse.json({error: 'Invalid status parameter'}, {status: 400});
+            }
+            updatePayload.status = status;
+        }
+
+        if (people !== undefined) {
+            if (!Array.isArray(people)) {
+                return NextResponse.json({error: 'Invalid people parameter: must be an array'}, {status: 400});
+            }
+            updatePayload.people = people.map((person: Record<string, unknown>) => {
+                const rest = {...person};
+                const rawGender = typeof rest.gender === 'string' ? rest.gender.trim().toLowerCase() : '';
+                if (rawGender === 'm' || rawGender === 'male') {
+                    rest.gender = 'm';
+                } else if (rawGender === 'f' || rawGender === 'female') {
+                    rest.gender = 'f';
+                } else {
+                    delete rest.gender;
+                }
+                return rest;
+            });
         }
 
         if (isAdminSupabaseConfigured && supabaseAdmin) {
             const {data, error} = await supabaseAdmin
                 .from('registrations')
-                .update({status})
+                .update(updatePayload)
                 .eq('id', id)
                 .select();
 
@@ -93,9 +125,10 @@ export async function PATCH(request: Request) {
         }
 
         return NextResponse.json({error: 'Supabase database is not configured.'}, {status: 500});
-    } catch (e: any) {
+    } catch (e: unknown) {
+        const message = e instanceof Error ? e.message : 'An unexpected error occurred on the server.';
         return NextResponse.json(
-            {error: e.message || 'An unexpected error occurred on the server.'},
+            {error: message},
             {status: 500}
         );
     }

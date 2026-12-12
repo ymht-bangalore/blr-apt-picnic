@@ -200,6 +200,35 @@ export default function AdminDashboardPage() {
         }
     };
 
+    // Attendee details updates (e.g., admin-marked gender)
+    const handleUpdatePeople = async (id: string, updatedPeople: Mahatma[]) => {
+        if (!password) return;
+
+        const response = await fetch('/api/admin/submissions', {
+            method: 'PATCH',
+            headers: {
+                'Content-Type': 'application/json',
+                'x-admin-password': password,
+            },
+            body: JSON.stringify({id, people: updatedPeople}),
+        });
+
+        if (!response.ok) {
+            const data = await response.json().catch(() => ({}));
+            throw new Error(data.error || 'Failed to update attendee details on server');
+        }
+
+        const result = await response.json();
+        const savedPeople: Mahatma[] = result?.data?.[0]?.people ?? updatedPeople;
+
+        setSubmissions(prev =>
+            prev.map(item => (item.id === id ? {...item, people: savedPeople} : item))
+        );
+        setSelectedSubmission(prev =>
+            prev && prev.id === id ? {...prev, people: savedPeople} : prev
+        );
+    };
+
     const getStatusIcon = (status: string) => {
         switch (status) {
             case 'verified':
@@ -732,6 +761,7 @@ export default function AdminDashboardPage() {
                     submission={selectedSubmission}
                     onClose={() => setSelectedSubmission(null)}
                     onUpdateStatus={handleUpdateStatus}
+                    onUpdatePeople={handleUpdatePeople}
                     onViewScreenshot={(url, name) => setScreenshotPreview({url, name})}
                 />
             )}
