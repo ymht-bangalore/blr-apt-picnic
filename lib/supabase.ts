@@ -1,4 +1,5 @@
 import {createClient} from '@supabase/supabase-js';
+import {supabaseFetchWithRetry} from './supabaseFetch';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
 const supabasePublishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || '';
@@ -11,5 +12,9 @@ export const isSupabaseConfigured =
 
 // Create a single Supabase client instance if configured
 export const supabase = isSupabaseConfigured
-    ? createClient(supabaseUrl, supabasePublishableKey)
+    ? createClient(supabaseUrl, supabasePublishableKey, {
+        global: {
+            fetch: supabaseFetchWithRetry,
+        },
+    })
     : null;
