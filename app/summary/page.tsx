@@ -613,7 +613,7 @@ export default function ReadOnlySummaryPage() {
                     <div className="bg-white rounded-2xl border border-stone-200/80 p-5 shadow-2xs flex flex-col justify-between">
                         <div className="flex items-center justify-between gap-2">
                             <span className="text-xs font-bold uppercase tracking-wider text-stone-500">
-                                Pending Attendees
+                                Pending Verification Attendees
                             </span>
                             <div className="w-9 h-9 rounded-xl bg-amber-50 border border-amber-200/70 text-amber-600 flex items-center justify-center shrink-0">
                                 <Clock20Filled className="w-5 h-5"/>
@@ -865,14 +865,14 @@ export default function ReadOnlySummaryPage() {
                             </h2>
                         </div>
 
-                        <div className="mt-2 max-h-64 overflow-y-auto overflow-x-auto pr-1">
+                        <div className="mt-2 overflow-x-auto md:max-h-64 md:overflow-y-auto md:pr-1">
                             {residentialRows.length === 0 ? (
                                 <p className="py-6 text-center text-xs text-stone-400 font-medium">
                                     No residential area data available yet.
                                 </p>
                             ) : (
                                 <table className="w-full text-left border-collapse">
-                                    <thead className="sticky top-0 bg-white">
+                                    <thead className="md:sticky md:top-0 bg-white">
                                     <tr className="border-b border-stone-100">
                                         <th className="py-2 text-[11px] font-bold uppercase tracking-wider text-stone-400">
                                             Residential Area
@@ -996,9 +996,9 @@ export default function ReadOnlySummaryPage() {
                             No attendees match the current filter.
                         </div>
                     ) : (
-                        <div className="max-h-[70vh] overflow-auto">
+                        <div className="overflow-x-auto md:max-h-[70vh] md:overflow-y-auto">
                             <table className="w-full text-left border-collapse">
-                                <thead className="sticky top-0 z-10 bg-stone-50 shadow-[inset_0_-1px_0_0_#e7e5e4]">
+                                <thead className="md:sticky md:top-0 z-10 bg-stone-50 shadow-[inset_0_-1px_0_0_#e7e5e4]">
                                 <tr>
                                     <th className="py-3 pl-5 pr-2 text-[11px] font-bold uppercase tracking-wider text-stone-400 w-12 bg-stone-50">
                                         #
