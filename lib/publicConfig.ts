@@ -165,7 +165,7 @@ export const PICNICS: Record<string, PicnicConfig> = {
 
         pickupPoints: [
             // {id: 'majestic', name: 'Majestic (Mysore Bank)', isFull: false},
-            {id: 'hegde-nagar', name: 'Hegde Nagar', isFull: false},
+            {id: 'hegde-nagar', name: 'Hegde Nagar', isFull: true},
             {id: 'yeshvantpur-iskcon', name: 'Yeshvantpur (ISKCON)', isFull: false},
             {id: 'self', name: 'Self', isFull: false},
         ],
