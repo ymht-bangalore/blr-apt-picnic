@@ -5,6 +5,7 @@ export interface RawMahatma {
     mobile: string;
     ageGroup?: AgeGroupValue | string;
     gender?: string;
+    cancelled?: boolean;
     attended?: boolean;
     attended_at?: string | null;
 }
@@ -165,8 +166,13 @@ export function processPickupPointStats(
 
     // 2. Process all submissions and flatten people into mahatma cards
     submissions.forEach(sub => {
-        // Keep ONLY verified registrations & ignore all rest (pending, cancelled, etc.)
+        // Keep ONLY verified registrations & ignore all rest (pending, rejected, etc.)
         if (sub.status !== 'verified') {
+            return;
+        }
+
+        const hasActiveAttendees = Array.isArray(sub.people) && sub.people.some(p => !p.cancelled);
+        if (!hasActiveAttendees) {
             return;
         }
 
@@ -194,6 +200,7 @@ export function processPickupPointStats(
 
         if (Array.isArray(sub.people)) {
             sub.people.forEach((person, idx) => {
+                if (person.cancelled) return;
                 const isAttended = Boolean(person.attended);
                 const hasMobile = Boolean(person.mobile && person.mobile.trim());
 

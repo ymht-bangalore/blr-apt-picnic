@@ -12,6 +12,7 @@ interface RawPerson {
     name?: string;
     ageGroup?: string;
     gender?: string;
+    cancelled?: boolean;
 }
 
 interface RawRegistration {
@@ -84,6 +85,7 @@ export async function GET(request: Request) {
                     name: typeof p?.name === 'string' ? p.name : '',
                     ageGroup: typeof p?.ageGroup === 'string' ? p.ageGroup : '',
                     gender: typeof p?.gender === 'string' ? p.gender : '',
+                    ...(p?.cancelled === true ? {cancelled: true} : {}),
                 }))
                 : [],
         }));

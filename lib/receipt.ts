@@ -4,6 +4,7 @@ interface Mahatma {
     name: string;
     mobile: string;
     ageGroup?: AgeGroupValue | string;
+    cancelled?: boolean;
 }
 
 interface Submission {
@@ -43,7 +44,8 @@ export const printReceipt = (sub: Submission) => {
 
     const statusColors = {
         verified: {bg: '#e6f4ea', text: '#137333', border: '#ceead6', label: 'Verified & Approved'},
-        cancelled: {bg: '#fce8e6', text: '#c5221f', border: '#fad2cf', label: 'Cancelled / Rejected'},
+        cancelled: {bg: '#fce8e6', text: '#c5221f', border: '#fad2cf', label: 'Cancelled'},
+        rejected: {bg: '#f3f4f6', text: '#4b5563', border: '#d1d5db', label: 'Rejected'},
         pending: {bg: '#fef7e0', text: '#b06000', border: '#feebc8', label: 'Pending Verification'}
     };
 
@@ -53,13 +55,17 @@ export const printReceipt = (sub: Submission) => {
     const peopleRows = sub.people.map((person, idx) => {
         const ageGroupText = getAgeGroupLabel(person.ageGroup, picnicConfig);
         const price = getAttendeeFare(person.ageGroup, sub.pickup_point, picnicConfig);
+        const isCancelled = Boolean(person.cancelled);
+        const nameHtml = isCancelled
+            ? `<span style="text-decoration: line-through; color: #8c827a;">${idx + 1}. ${escapeHtml(person.name)}</span> <span style="display: inline-block; margin-left: 6px; padding: 2px 6px; border-radius: 6px; font-size: 10px; font-weight: 800; text-transform: uppercase; background-color: #fce8e6; color: #c5221f; border: 1px solid #fad2cf;">Cancelled</span>`
+            : `${idx + 1}. ${escapeHtml(person.name)}`;
 
         return `
-            <tr style="border-bottom: 1px solid #f0ebe6;">
-                <td style="padding: 12px 16px; font-weight: 600; color: #2d241d;">${idx + 1}. ${person.name}</td>
-                <td style="padding: 12px 16px; font-family: monospace; color: #574e46;">${person.mobile || '—'}</td>
-                <td style="padding: 12px 16px; color: #574e46; font-size: 13px;">${ageGroupText}</td>
-                <td style="padding: 12px 16px; text-align: right; font-family: monospace; font-weight: 700; color: #2d241d;">₹${price.toLocaleString('en-IN')}</td>
+            <tr style="border-bottom: 1px solid #f0ebe6;${isCancelled ? ' background-color: #fff8f7;' : ''}">
+                <td style="padding: 12px 16px; font-weight: 600; color: #2d241d;">${nameHtml}</td>
+                <td style="padding: 12px 16px; font-family: monospace; color: #574e46;">${escapeHtml(person.mobile || '—')}</td>
+                <td style="padding: 12px 16px; color: #574e46; font-size: 13px;">${escapeHtml(ageGroupText)}</td>
+                <td style="padding: 12px 16px; text-align: right; font-family: monospace; font-weight: 700; color: ${isCancelled ? '#8c827a' : '#2d241d'};">₹${price.toLocaleString('en-IN')}</td>
             </tr>
         `;
     }).join('');

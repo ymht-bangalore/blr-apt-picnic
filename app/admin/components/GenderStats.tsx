@@ -8,6 +8,7 @@ interface Mahatma {
     mobile: string;
     ageGroup?: 'less-8' | 'more-8' | string;
     gender?: string;
+    cancelled?: boolean;
 }
 
 interface Submission {
@@ -35,6 +36,7 @@ export default function GenderStats({submissions}: GenderStatsProps) {
 
     verifiedSubmissions.forEach(sub => {
         sub.people?.forEach(person => {
+            if (person.cancelled) return;
             const g = (person.gender || '').trim().toLowerCase();
             if (g === 'male' || g === 'm' || g === 'boy' || g === 'b' || g === 'gents' || g === 'gent') {
                 maleCount++;

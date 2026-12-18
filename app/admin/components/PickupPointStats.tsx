@@ -8,6 +8,7 @@ interface Mahatma {
     name: string;
     mobile: string;
     ageGroup?: 'less-8' | 'more-8' | string;
+    cancelled?: boolean;
 }
 
 interface Submission {
@@ -31,10 +32,12 @@ export default function PickupPointStats({submissions, picnicId}: PickupPointSta
     // 1. Filter verified submissions
     const verifiedSubmissions = submissions.filter(s => s.status === 'verified');
 
-    // 2. Count attendees for each pickup point
+    // 2. Count active (non-cancelled) attendees for each pickup point
     const counts = verifiedSubmissions.reduce((acc, sub) => {
+        const activeCount = (sub.people || []).filter(p => !p.cancelled).length;
+        if (activeCount === 0) return acc;
         const point = sub.pickup_point || 'Self';
-        acc[point] = (acc[point] || 0) + (sub.people?.length || 0);
+        acc[point] = (acc[point] || 0) + activeCount;
         return acc;
     }, {} as Record<string, number>);
 

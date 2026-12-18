@@ -8,6 +8,8 @@ import {
     ImageOff20Regular,
     CheckmarkCircle16Filled,
     DismissCircle16Filled,
+    Prohibited16Regular,
+    Prohibited16Filled,
     Clock16Filled,
     Warning16Filled,
     Call16Filled,
@@ -35,6 +37,7 @@ interface Mahatma {
     mobile: string;
     ageGroup?: AgeGroupValue | string;
     gender?: string;
+    cancelled?: boolean;
 }
 
 interface Submission {
@@ -57,8 +60,13 @@ interface SubmissionDetailsModalProps {
     onViewScreenshot: (imageUrl: string, personName: string) => void;
 }
 
-type StatusKey = 'verified' | 'pending' | 'cancelled';
+type StatusKey = 'verified' | 'pending' | 'rejected';
 type GenderKey = 'm' | 'f' | '';
+
+interface PersonOverride {
+    gender?: GenderKey;
+    cancelled?: boolean;
+}
 
 function normalizeGender(gender?: string): GenderKey {
     const g = (gender || '').trim().toLowerCase();
@@ -72,6 +80,7 @@ const STATUS_META: Record<
     {
         label: string;
         actionLabel: string;
+        tooltip: string;
         accentBar: string;
         badgeClass: string;
         activeSegmentClass: string;
@@ -81,6 +90,7 @@ const STATUS_META: Record<
     verified: {
         label: 'Verified',
         actionLabel: 'Verify',
+        tooltip: 'Payment verified — attendee is confirmed',
         accentBar: 'bg-emerald-500',
         badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
         activeSegmentClass: 'bg-emerald-600 text-white shadow-sm shadow-emerald-900/15',
@@ -89,23 +99,25 @@ const STATUS_META: Record<
     pending: {
         label: 'Pending',
         actionLabel: 'Pending',
+        tooltip: 'Awaiting payment verification',
         accentBar: 'bg-amber-400',
         badgeClass: 'bg-amber-50 text-amber-800 border-amber-200/80',
         activeSegmentClass: 'bg-amber-500 text-white shadow-sm shadow-amber-900/15',
         inactiveHoverClass: 'hover:bg-amber-50/90 hover:text-amber-800',
     },
-    cancelled: {
-        label: 'Cancelled',
-        actionLabel: 'Cancel',
-        accentBar: 'bg-rose-500',
-        badgeClass: 'bg-rose-50 text-rose-700 border-rose-200/80',
-        activeSegmentClass: 'bg-rose-600 text-white shadow-sm shadow-rose-900/15',
-        inactiveHoverClass: 'hover:bg-rose-50/90 hover:text-rose-800',
+    rejected: {
+        label: 'Rejected',
+        actionLabel: 'Reject',
+        tooltip: 'Payment not verified — mark registration as rejected',
+        accentBar: 'bg-gray-400',
+        badgeClass: 'bg-gray-100 text-gray-700 border-gray-200/90',
+        activeSegmentClass: 'bg-gray-600 text-white shadow-sm shadow-gray-900/15',
+        inactiveHoverClass: 'hover:bg-gray-200/70 hover:text-gray-900',
     },
 };
 
 function normalizeStatus(status: string): StatusKey {
-    if (status === 'verified' || status === 'cancelled') return status;
+    if (status === 'verified' || status === 'rejected') return status;
     return 'pending';
 }
 
@@ -113,7 +125,7 @@ function renderStatusIcon(status: StatusKey, className: string) {
     switch (status) {
         case 'verified':
             return <CheckmarkCircle16Filled className={className}/>;
-        case 'cancelled':
+        case 'rejected':
             return <DismissCircle16Filled className={className}/>;
         default:
             return <Clock16Filled className={className}/>;
@@ -132,21 +144,21 @@ export default function SubmissionDetailsModal({
     const [error, setError] = useState('');
     const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
-    const [genderOverrides, setGenderOverrides] = useState<{
+    const [peopleOverrides, setPeopleOverrides] = useState<{
         submissionId: string;
-        map: Record<number, GenderKey>;
+        map: Record<number, PersonOverride>;
     }>({submissionId: submission.id, map: {}});
-    const [savingGender, setSavingGender] = useState(false);
-    const [genderSavedFeedback, setGenderSavedFeedback] = useState(false);
+    const [savingPeople, setSavingPeople] = useState(false);
+    const [peopleSavedFeedback, setPeopleSavedFeedback] = useState(false);
 
-    const overridesRef = useRef<{submissionId: string; map: Record<number, GenderKey>}>({
+    const overridesRef = useRef<{submissionId: string; map: Record<number, PersonOverride>}>({
         submissionId: submission.id,
         map: {},
     });
-    const genderRequestIdRef = useRef(0);
+    const peopleRequestIdRef = useRef(0);
     const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const genderSavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const peopleSavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const picnicConfig = getPicnicConfig(submission.picnic_id);
     const currentStatus = normalizeStatus(submission.status);
@@ -154,17 +166,28 @@ export default function SubmissionDetailsModal({
     const isSelf = isSelfPickup(submission.pickup_point);
     const updating = pendingStatus !== null;
 
-    const activeOverrides = genderOverrides.submissionId === submission.id ? genderOverrides.map : {};
+    const activeOverrides = peopleOverrides.submissionId === submission.id ? peopleOverrides.map : {};
     const localPeople: Mahatma[] = submission.people.map((person, idx) => {
-        if (!(idx in activeOverrides)) return person;
+        const override = activeOverrides[idx];
+        if (!override) return person;
         const updated: Mahatma = {...person};
-        if (activeOverrides[idx]) {
-            updated.gender = activeOverrides[idx];
-        } else {
-            delete updated.gender;
+        if ('gender' in override) {
+            if (override.gender) {
+                updated.gender = override.gender;
+            } else {
+                delete updated.gender;
+            }
+        }
+        if ('cancelled' in override) {
+            if (override.cancelled) {
+                updated.cancelled = true;
+            } else {
+                delete updated.cancelled;
+            }
         }
         return updated;
     });
+    const cancelledCount = localPeople.filter(p => Boolean(p.cancelled)).length;
 
     useEffect(() => {
         const previousOverflow = document.body.style.overflow;
@@ -182,9 +205,80 @@ export default function SubmissionDetailsModal({
             window.removeEventListener('keydown', handleKeyDown);
             if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
             if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
-            if (genderSavedTimerRef.current) clearTimeout(genderSavedTimerRef.current);
+            if (peopleSavedTimerRef.current) clearTimeout(peopleSavedTimerRef.current);
         };
     }, [onClose]);
+
+    const applyPersonUpdate = async (
+        personIndex: number,
+        patch: PersonOverride,
+        fallbackErrorMessage: string
+    ) => {
+        const baseOverrides =
+            overridesRef.current.submissionId === submission.id ? overridesRef.current.map : {};
+        const currentPerson = submission.people[personIndex];
+        if (!currentPerson) return;
+
+        const nextOverrides = {
+            submissionId: submission.id,
+            map: {
+                ...baseOverrides,
+                [personIndex]: {
+                    ...(baseOverrides[personIndex] || {}),
+                    ...patch,
+                },
+            },
+        };
+        overridesRef.current = nextOverrides;
+        setPeopleOverrides(nextOverrides);
+
+        const nextPeople: Mahatma[] = submission.people.map((person, idx) => {
+            const updated: Mahatma = {...person};
+            const override = nextOverrides.map[idx];
+            const effectiveGender =
+                override && 'gender' in override ? override.gender : normalizeGender(person.gender);
+            if (effectiveGender) {
+                updated.gender = effectiveGender;
+            } else {
+                delete updated.gender;
+            }
+
+            const effectiveCancelled =
+                override && 'cancelled' in override ? Boolean(override.cancelled) : Boolean(person.cancelled);
+            if (effectiveCancelled) {
+                updated.cancelled = true;
+            } else {
+                delete updated.cancelled;
+            }
+            return updated;
+        });
+
+        setError('');
+        setPeopleSavedFeedback(false);
+        setSavingPeople(true);
+
+        const requestId = ++peopleRequestIdRef.current;
+
+        try {
+            await onUpdatePeople(submission.id, nextPeople);
+            if (requestId === peopleRequestIdRef.current) {
+                overridesRef.current = {submissionId: submission.id, map: {}};
+                setPeopleOverrides({submissionId: submission.id, map: {}});
+                setSavingPeople(false);
+                setPeopleSavedFeedback(true);
+                if (peopleSavedTimerRef.current) clearTimeout(peopleSavedTimerRef.current);
+                peopleSavedTimerRef.current = setTimeout(() => setPeopleSavedFeedback(false), 1800);
+            }
+        } catch (err: unknown) {
+            if (requestId === peopleRequestIdRef.current) {
+                overridesRef.current = {submissionId: submission.id, map: {}};
+                setPeopleOverrides({submissionId: submission.id, map: {}});
+                setSavingPeople(false);
+                const message = err instanceof Error ? err.message : fallbackErrorMessage;
+                setError(message);
+            }
+        }
+    };
 
     const handleGenderChange = async (personIndex: number, selected: 'm' | 'f') => {
         const baseOverrides =
@@ -192,56 +286,37 @@ export default function SubmissionDetailsModal({
         const currentPerson = submission.people[personIndex];
         if (!currentPerson) return;
 
+        const existingOverride = baseOverrides[personIndex];
         const currentGender =
-            personIndex in baseOverrides
-                ? baseOverrides[personIndex]
+            existingOverride && 'gender' in existingOverride
+                ? (existingOverride.gender ?? '')
                 : normalizeGender(currentPerson.gender);
         const nextGender: GenderKey = currentGender === selected ? '' : selected;
 
-        const nextOverrides = {
-            submissionId: submission.id,
-            map: {...baseOverrides, [personIndex]: nextGender},
-        };
-        overridesRef.current = nextOverrides;
-        setGenderOverrides(nextOverrides);
+        await applyPersonUpdate(
+            personIndex,
+            {gender: nextGender},
+            'Failed to save gender. Please try again.'
+        );
+    };
 
-        const nextPeople: Mahatma[] = submission.people.map((person, idx) => {
-            const updated: Mahatma = {...person};
-            const effectiveGender =
-                idx in nextOverrides.map ? nextOverrides.map[idx] : normalizeGender(person.gender);
-            if (effectiveGender) {
-                updated.gender = effectiveGender;
-            } else {
-                delete updated.gender;
-            }
-            return updated;
-        });
+    const handleToggleCancelled = async (personIndex: number) => {
+        const baseOverrides =
+            overridesRef.current.submissionId === submission.id ? overridesRef.current.map : {};
+        const currentPerson = submission.people[personIndex];
+        if (!currentPerson) return;
 
-        setError('');
-        setGenderSavedFeedback(false);
-        setSavingGender(true);
+        const existingOverride = baseOverrides[personIndex];
+        const isCurrentlyCancelled =
+            existingOverride && 'cancelled' in existingOverride
+                ? Boolean(existingOverride.cancelled)
+                : Boolean(currentPerson.cancelled);
 
-        const requestId = ++genderRequestIdRef.current;
-
-        try {
-            await onUpdatePeople(submission.id, nextPeople);
-            if (requestId === genderRequestIdRef.current) {
-                overridesRef.current = {submissionId: submission.id, map: {}};
-                setGenderOverrides({submissionId: submission.id, map: {}});
-                setSavingGender(false);
-                setGenderSavedFeedback(true);
-                if (genderSavedTimerRef.current) clearTimeout(genderSavedTimerRef.current);
-                genderSavedTimerRef.current = setTimeout(() => setGenderSavedFeedback(false), 1800);
-            }
-        } catch (err: unknown) {
-            if (requestId === genderRequestIdRef.current) {
-                overridesRef.current = {submissionId: submission.id, map: {}};
-                setGenderOverrides({submissionId: submission.id, map: {}});
-                setSavingGender(false);
-                const message = err instanceof Error ? err.message : 'Failed to save gender. Please try again.';
-                setError(message);
-            }
-        }
+        await applyPersonUpdate(
+            personIndex,
+            {cancelled: !isCurrentlyCancelled},
+            'Failed to update attendee cancellation status. Please try again.'
+        );
     };
 
     const handleCopy = async (text: string, key: string) => {
@@ -452,7 +527,7 @@ export default function SubmissionDetailsModal({
                             aria-label="Update verification status"
                             className="grid grid-cols-3 gap-1 p-1 bg-stone-100/90 border border-stone-200/70 rounded-2xl"
                         >
-                            {(['verified', 'pending', 'cancelled'] as StatusKey[]).map((statusKey) => {
+                            {(['verified', 'pending', 'rejected'] as StatusKey[]).map((statusKey) => {
                                 const meta = STATUS_META[statusKey];
                                 const isActive = currentStatus === statusKey;
                                 const isLoadingThis = pendingStatus === statusKey;
@@ -463,7 +538,7 @@ export default function SubmissionDetailsModal({
                                         type="button"
                                         disabled={updating}
                                         aria-pressed={isActive}
-                                        title={`Mark submission as ${meta.label.toLowerCase()}`}
+                                        title={meta.tooltip}
                                         onClick={() => handleStatusChange(statusKey)}
                                         className={`flex items-center justify-center gap-1.5 py-2.5 px-2 text-xs font-bold rounded-xl transition-all duration-150 ${
                                             isActive
@@ -496,13 +571,19 @@ export default function SubmissionDetailsModal({
                                 <span className="px-1.5 py-0.5 rounded-md bg-stone-100 text-stone-700 text-[11px] font-bold tabular-nums">
                                     {localPeople.length}
                                 </span>
+                                {cancelledCount > 0 && (
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-red-50 text-red-700 border border-red-200/80 text-[11px] font-bold tabular-nums">
+                                        <Prohibited16Filled className="w-3 h-3 shrink-0"/>
+                                        {cancelledCount} cancelled
+                                    </span>
+                                )}
                             </div>
-                            {savingGender ? (
+                            {savingPeople ? (
                                 <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-500">
                                     <ArrowSync16Regular className="w-3.5 h-3.5 animate-spin"/>
                                     Saving…
                                 </span>
-                            ) : genderSavedFeedback ? (
+                            ) : peopleSavedFeedback ? (
                                 <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
                                     <Checkmark16Regular className="w-3.5 h-3.5"/>
                                     Saved
@@ -519,6 +600,8 @@ export default function SubmissionDetailsModal({
                                 {localPeople.map((person, idx) => {
                                     const isPrimary = idx === 0;
                                     const isChild = isChildAgeGroup(person.ageGroup);
+                                    const isCancelled = Boolean(person.cancelled);
+                                    const canToggleCancel = currentStatus === 'verified' || isCancelled;
                                     const fare = getAttendeeFare(person.ageGroup, submission.pickup_point, picnicConfig);
                                     const phoneCopyKey = `phone-${idx}`;
                                     const gender = normalizeGender(person.gender);
@@ -526,14 +609,18 @@ export default function SubmissionDetailsModal({
                                     return (
                                         <div
                                             key={idx}
-                                            className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-stone-50/70 transition-colors"
+                                            className={`flex items-center justify-between gap-3 px-4 py-3 transition-colors ${
+                                                isCancelled ? 'bg-red-50/40 hover:bg-red-50/60' : 'hover:bg-stone-50/70'
+                                            }`}
                                         >
                                             <div className="flex items-center gap-3 min-w-0">
                                                 <div
                                                     className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 tabular-nums ${
-                                                        isPrimary
-                                                            ? 'bg-primary-light text-primary border border-primary/15'
-                                                            : 'bg-stone-100 text-stone-600'
+                                                        isCancelled
+                                                            ? 'bg-red-50 text-red-600 border border-red-200'
+                                                            : isPrimary
+                                                                ? 'bg-primary-light text-primary border border-primary/15'
+                                                                : 'bg-stone-100 text-stone-600'
                                                     }`}
                                                 >
                                                     {idx + 1}
@@ -541,12 +628,22 @@ export default function SubmissionDetailsModal({
 
                                                 <div className="min-w-0">
                                                     <div className="flex flex-wrap items-center gap-1.5">
-                                                        <span className="text-sm font-bold text-stone-900 truncate">
+                                                        <span
+                                                            className={`text-sm font-bold truncate ${
+                                                                isCancelled ? 'line-through text-stone-400' : 'text-stone-900'
+                                                            }`}
+                                                        >
                                                             {person.name}
                                                         </span>
                                                         {isPrimary && (
                                                             <span className="text-[10px] bg-primary-light text-primary font-bold px-1.5 py-0.5 rounded-md border border-primary/15 shrink-0">
                                                                 Primary
+                                                            </span>
+                                                        )}
+                                                        {isCancelled && (
+                                                            <span className="inline-flex items-center gap-0.5 text-[10px] bg-red-50 text-red-700 font-bold px-1.5 py-0.5 rounded-md border border-red-200/80 shrink-0">
+                                                                <Prohibited16Filled className="w-3 h-3 shrink-0"/>
+                                                                Cancelled
                                                             </span>
                                                         )}
                                                     </div>
@@ -633,6 +730,35 @@ export default function SubmissionDetailsModal({
                                                     >
                                                         <Call16Filled className="w-4 h-4 shrink-0"/>
                                                     </a>
+                                                )}
+
+                                                {canToggleCancel && (
+                                                    <button
+                                                        type="button"
+                                                        aria-pressed={isCancelled}
+                                                        onClick={() => handleToggleCancelled(idx)}
+                                                        title={
+                                                            isCancelled
+                                                                ? `Restore ${person.name} (undo cancellation)`
+                                                                : `Mark ${person.name} as cancelled (not coming, non-refundable)`
+                                                        }
+                                                        className={`w-9 h-9 rounded-xl border flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
+                                                            isCancelled
+                                                                ? 'bg-red-600 hover:bg-red-700 border-red-600 text-white shadow-2xs'
+                                                                : 'bg-white hover:bg-red-50 border-stone-200 hover:border-red-200 text-stone-400 hover:text-red-600'
+                                                        }`}
+                                                        aria-label={
+                                                            isCancelled
+                                                                ? `Restore ${person.name}`
+                                                                : `Cancel ${person.name}`
+                                                        }
+                                                    >
+                                                        {isCancelled ? (
+                                                            <Prohibited16Filled className="w-4 h-4 shrink-0"/>
+                                                        ) : (
+                                                            <Prohibited16Regular className="w-4 h-4 shrink-0"/>
+                                                        )}
+                                                    </button>
                                                 )}
                                             </div>
                                         </div>

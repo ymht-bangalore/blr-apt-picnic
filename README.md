@@ -75,7 +75,7 @@ receipts, and a robust administrative control panel with analytical insights.
 * **Search & Multi-Column Sorting:**
     * Search registrations instantly by attendee name or mobile number with a quick clear search (`x`) button.
     * Multi-column sorting options (Sort by Submission Date or Mahatma Name).
-* **Status Filtering:** Filter submissions by status tabs (*All*, *Pending*, *Verified*, *Cancelled*).
+* **Status Filtering:** Filter submissions by status tabs (*All*, *Pending*, *Verified*, *Rejected*, *Has Cancelled*), with per-attendee cancellation support inside Submission Details.
 * **Official Printable Receipt Generator:**
     * Built-in printable receipt engine (`lib/receipt.ts`) reachable from the Admin Submission Details modal.
     * Generates clean, formatted official payment receipts ready for printing or saving as PDF.

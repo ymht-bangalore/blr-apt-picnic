@@ -37,6 +37,7 @@ interface Mahatma {
     mobile: string;
     ageGroup?: AgeGroupValue | string;
     gender?: string;
+    cancelled?: boolean;
 }
 
 interface Submission {
@@ -233,8 +234,8 @@ export default function AdminDashboardPage() {
         switch (status) {
             case 'verified':
                 return <CheckmarkCircle24Filled className="w-5 h-5 text-emerald-600 shrink-0"/>;
-            case 'cancelled':
-                return <DismissCircle24Filled className="w-5 h-5 text-red-600 shrink-0"/>;
+            case 'rejected':
+                return <DismissCircle24Filled className="w-5 h-5 text-gray-500 shrink-0"/>;
             default:
                 return <Warning24Filled className="w-5 h-5 text-amber-500 shrink-0"/>;
         }
@@ -244,8 +245,8 @@ export default function AdminDashboardPage() {
         switch (status) {
             case 'verified':
                 return 'bg-emerald-50 text-emerald-700 border-emerald-100';
-            case 'cancelled':
-                return 'bg-red-50 text-red-700 border-red-100';
+            case 'rejected':
+                return 'bg-gray-100 text-gray-700 border-gray-200';
             default:
                 return 'bg-amber-50 text-amber-800 border-amber-100';
         }
@@ -277,6 +278,7 @@ export default function AdminDashboardPage() {
 
             sub.people.forEach(person => {
                 const ageGroupText = getAgeGroupLabel(person.ageGroup, subPicnicConfig);
+                const attendeeStatus = person.cancelled ? 'CANCELLED' : status;
 
                 rows.push([
                     counter.toString(),
@@ -290,7 +292,7 @@ export default function AdminDashboardPage() {
                     primaryContact,
                     primaryMobile,
                     fare.toString(),
-                    status,
+                    attendeeStatus,
                     date
                 ]);
                 counter++;
@@ -329,7 +331,11 @@ export default function AdminDashboardPage() {
             const areaMatch = (sub.residential_area || '').toLowerCase().includes(searchQuery.toLowerCase());
 
             const matchesSearch = nameMatch || phoneMatch || anyAttendeeMatch || areaMatch;
-            const matchesStatus = statusFilter === 'all' || sub.status === statusFilter;
+            const matchesStatus =
+                statusFilter === 'all' ||
+                (statusFilter === 'has_cancelled'
+                    ? Boolean(sub.people?.some(p => p.cancelled))
+                    : sub.status === statusFilter);
 
             return matchesSearch && matchesStatus;
         })
@@ -513,7 +519,8 @@ export default function AdminDashboardPage() {
                                     {label: 'All', value: 'all'},
                                     {label: 'Pending', value: 'pending'},
                                     {label: 'Verified', value: 'verified'},
-                                    {label: 'Cancelled', value: 'cancelled'},
+                                    {label: 'Rejected', value: 'rejected'},
+                                    {label: 'Cancelled', value: 'has_cancelled'},
                                 ].map((opt) => (
                                     <button
                                         type="button"
@@ -649,6 +656,8 @@ export default function AdminDashboardPage() {
                                 {filteredSubmissions.map((sub) => {
                                     const person1 = sub.people?.[0] || {name: 'Unknown', mobile: 'N/A'};
                                     const numPersons = sub.people?.length || 0;
+                                    const cancelledPersons = sub.people?.filter(p => p.cancelled).length || 0;
+                                    const activePersons = numPersons - cancelledPersons;
                                     const dateStr = new Date(sub.created_at).toLocaleDateString('en-IN', {
                                         day: '2-digit',
                                         month: 'short',
@@ -682,10 +691,19 @@ export default function AdminDashboardPage() {
                                                 </div>
                                             </td>
                                             <td className="py-4 px-6 text-center">
-                                                <span
-                                                    className="inline-flex items-center justify-center font-bold px-2.5 py-1 bg-stone-100 border border-stone-200 text-stone-700 text-xs rounded-lg min-w-8">
-                                                    {numPersons}
-                                                </span>
+                                                <div className="inline-flex flex-col items-center gap-1">
+                                                    <span
+                                                        className="inline-flex items-center justify-center font-bold px-2.5 py-1 bg-stone-100 border border-stone-200 text-stone-700 text-xs rounded-lg min-w-8"
+                                                        title={cancelledPersons > 0 ? `${activePersons} attending out of ${numPersons}` : undefined}
+                                                    >
+                                                        {cancelledPersons > 0 ? `${activePersons}/${numPersons}` : numPersons}
+                                                    </span>
+                                                    {cancelledPersons > 0 && (
+                                                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200/80 whitespace-nowrap">
+                                                            {cancelledPersons} cancelled
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </td>
                                             <td className="py-4 px-6 font-extrabold text-stone-900 font-mono">
                                                 ₹{sub.amount.toLocaleString('en-IN')}

@@ -8,6 +8,7 @@ interface Mahatma {
     name: string;
     mobile: string;
     ageGroup?: string;
+    cancelled?: boolean;
 }
 
 interface Submission {
@@ -42,7 +43,8 @@ export default function ResidentialAreaStats({submissions}: ResidentialAreaStats
     let unspecifiedCount = 0;
 
     verifiedSubmissions.forEach(sub => {
-        const attendeeCount = sub.people?.length || 0;
+        const attendeeCount = (sub.people || []).filter(p => !p.cancelled).length;
+        if (attendeeCount === 0) return;
         const normalized = normalizeResidentialArea(sub.residential_area || '');
 
         if (!normalized) {

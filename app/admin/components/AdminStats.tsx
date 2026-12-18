@@ -8,14 +8,18 @@ import {
     Clock24Regular,
     Clock16Regular,
     CheckmarkCircle16Regular,
-    DismissCircle16Regular
+    DismissCircle16Regular,
+    Prohibited16Regular
 } from '@fluentui/react-icons';
+import {getAttendeeFare, getPicnicConfig} from '@/lib/publicConfig';
 
 interface Submission {
     id: string;
+    picnic_id?: string;
     created_at: string;
-    people: Array<{ name: string; mobile: string }>;
+    people: Array<{ name: string; mobile: string; ageGroup?: string; cancelled?: boolean }>;
     amount: number;
+    pickup_point?: string;
     screenshot_url: string;
     status: string;
 }
@@ -34,22 +38,41 @@ export default function AdminStats({submissions}: AdminStatsProps) {
 
     const verifiedSubmissions = submissions.filter(s => s.status === 'verified');
     const pendingSubmissions = submissions.filter(s => s.status === 'pending');
-    const cancelledSubmissions = submissions.filter(s => s.status === 'cancelled');
+    const rejectedSubmissions = submissions.filter(s => s.status === 'rejected');
 
-    const verifiedAttendees = verifiedSubmissions.reduce(
-        (acc, curr) => acc + (curr.people?.length || 0),
-        0
-    );
-    const pendingAttendees = pendingSubmissions.reduce(
-        (acc, curr) => acc + (curr.people?.length || 0),
-        0
-    );
-    const cancelledAttendees = cancelledSubmissions.reduce(
-        (acc, curr) => acc + (curr.people?.length || 0),
-        0
-    );
+    let verifiedAttendees = 0;
+    let pendingAttendees = 0;
+    let rejectedAttendees = 0;
+    let cancelledAttendees = 0;
+    let totalCancelledRevenue = 0;
 
-    const totalVerifiedRevenue = verifiedSubmissions.reduce(
+    submissions.forEach(sub => {
+        const people = sub.people || [];
+        if (sub.status === 'verified') {
+            const subPicnicConfig = getPicnicConfig(sub.picnic_id);
+            people.forEach(person => {
+                if (person.cancelled) {
+                    cancelledAttendees++;
+                    totalCancelledRevenue += getAttendeeFare(person.ageGroup, sub.pickup_point, subPicnicConfig);
+                } else {
+                    verifiedAttendees++;
+                }
+            });
+        } else if (sub.status === 'rejected') {
+            rejectedAttendees += people.length;
+        } else {
+            people.forEach(person => {
+                if (person.cancelled) {
+                    cancelledAttendees++;
+                } else {
+                    pendingAttendees++;
+                }
+            });
+        }
+    });
+
+    // Verified registrations are non-refundable, so full verified amount counts toward collected revenue
+    const totalCollectedRevenue = verifiedSubmissions.reduce(
         (acc, curr) => acc + curr.amount,
         0
     );
@@ -59,11 +82,12 @@ export default function AdminStats({submissions}: AdminStatsProps) {
         0
     );
 
-    const renderStatusDetails = (pending: number, verified: number, cancelled: number) => (
-        <div className="flex items-center gap-2 mt-1.5">
+    const renderStatusDetails = (pending: number, verified: number, rejected: number, cancelled: number = 0) => (
+        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
             {pending > 0 && (
                 <span
-                    className="flex items-center gap-1.5 text-[11px] text-amber-600 bg-amber-50/60 px-1.5 py-0.5 rounded-lg font-bold border border-amber-100/60">
+                    title="Pending verification"
+                    className="flex items-center gap-1 text-[11px] text-amber-600 bg-amber-50/60 px-1.5 py-0.5 rounded-lg font-bold border border-amber-100/60">
                     <Clock16Regular className="w-3.5 h-3.5 shrink-0"/>
                     {pending}
                 </span>
@@ -71,16 +95,27 @@ export default function AdminStats({submissions}: AdminStatsProps) {
 
             {verified > 0 && (
                 <span
-                    className="flex items-center gap-1.5 text-[11px] text-emerald-600 bg-emerald-50/60 px-1.5 py-0.5 rounded-lg font-bold border border-emerald-100/60">
+                    title="Verified"
+                    className="flex items-center gap-1 text-[11px] text-emerald-600 bg-emerald-50/60 px-1.5 py-0.5 rounded-lg font-bold border border-emerald-100/60">
                     <CheckmarkCircle16Regular className="w-3.5 h-3.5 shrink-0"/>
                     {verified}
                 </span>
             )}
 
+            {rejected > 0 && (
+                <span
+                    title="Rejected (payment not verified)"
+                    className="flex items-center gap-1 text-[11px] text-gray-600 bg-gray-100/80 px-1.5 py-0.5 rounded-lg font-bold border border-gray-200/80">
+                    <DismissCircle16Regular className="w-3.5 h-3.5 shrink-0"/>
+                    {rejected}
+                </span>
+            )}
+
             {cancelled > 0 && (
                 <span
-                    className="flex items-center gap-1.5 text-[11px] text-rose-600 bg-rose-50/60 px-1.5 py-0.5 rounded-lg font-bold border border-rose-100/60">
-                    <DismissCircle16Regular className="w-3.5 h-3.5 shrink-0"/>
+                    title="Cancelled attendees (verified earlier, not attending)"
+                    className="flex items-center gap-1 text-[11px] text-rose-600 bg-rose-50/60 px-1.5 py-0.5 rounded-lg font-bold border border-rose-100/60">
+                    <Prohibited16Regular className="w-3.5 h-3.5 shrink-0"/>
                     {cancelled}
                 </span>
             )}
@@ -91,7 +126,7 @@ export default function AdminStats({submissions}: AdminStatsProps) {
         {
             title: 'Total Submissions',
             value: totalSubmissions,
-            detail: renderStatusDetails(pendingSubmissions.length, verifiedSubmissions.length, cancelledSubmissions.length),
+            detail: renderStatusDetails(pendingSubmissions.length, verifiedSubmissions.length, rejectedSubmissions.length),
             icon: DocumentFolder24Regular,
             iconColor: 'text-blue-600',
             bgColor: 'bg-blue-50 border-blue-100',
@@ -99,18 +134,26 @@ export default function AdminStats({submissions}: AdminStatsProps) {
         {
             title: 'Total Attendees',
             value: totalAttendees,
-            detail: renderStatusDetails(pendingAttendees, verifiedAttendees, cancelledAttendees),
+            detail: renderStatusDetails(pendingAttendees, verifiedAttendees, rejectedAttendees, cancelledAttendees),
             icon: People24Regular,
             iconColor: 'text-amber-600',
             bgColor: 'bg-amber-50 border-amber-100',
         },
         {
             title: 'Revenue Collected',
-            value: `₹${totalVerifiedRevenue.toLocaleString()}`,
+            value: `₹${totalCollectedRevenue.toLocaleString('en-IN')}`,
             detail: (
-                <div className="flex items-center gap-1 mt-1 text-[11px] text-stone-500 font-bold">
-                    <Clock16Regular className="w-3.5 h-3.5 text-amber-500 shrink-0"/>
-                    <span>+ ₹{totalPendingRevenue.toLocaleString()} pending verification</span>
+                <div className="space-y-0.5 mt-1 text-[11px] text-stone-500 font-bold">
+                    <div className="flex items-center gap-1">
+                        <Clock16Regular className="w-3.5 h-3.5 text-amber-500 shrink-0"/>
+                        <span>+ ₹{totalPendingRevenue.toLocaleString('en-IN')} pending verification</span>
+                    </div>
+                    {totalCancelledRevenue > 0 && (
+                        <div className="flex items-center gap-1">
+                            <Prohibited16Regular className="w-3.5 h-3.5 text-rose-500 shrink-0"/>
+                            <span>Includes ₹{totalCancelledRevenue.toLocaleString('en-IN')} cancelled</span>
+                        </div>
+                    )}
                 </div>
             ),
             icon: Money24Regular,

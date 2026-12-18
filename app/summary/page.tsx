@@ -26,6 +26,7 @@ import SummaryLogin from './components/SummaryLogin';
 import {
     ACTIVE_PICNIC_ID,
     getAgeGroupLabel,
+    getAttendeeFare,
     getPicnicConfig,
     isChildAgeGroup,
 } from '@/lib/publicConfig';
@@ -35,6 +36,7 @@ interface SummaryPerson {
     name: string;
     ageGroup?: string;
     gender?: string;
+    cancelled?: boolean;
 }
 
 interface SummarySubmission {
@@ -181,27 +183,44 @@ export default function ReadOnlySummaryPage() {
     const metrics = useMemo(() => {
         let verifiedAttendees = 0;
         let pendingAttendees = 0;
+        let cancelledAttendees = 0;
         let moneyReceived = 0;
+        let moneyCancelled = 0;
         let moneyPending = 0;
 
         for (const sub of submissions) {
-            const count = sub.people?.length || 0;
+            const people = sub.people || [];
             if (sub.status === 'verified') {
-                verifiedAttendees += count;
                 moneyReceived += sub.amount || 0;
-            } else if (sub.status !== 'cancelled') {
-                pendingAttendees += count;
+                for (const person of people) {
+                    if (person.cancelled) {
+                        cancelledAttendees++;
+                        moneyCancelled += getAttendeeFare(person.ageGroup, sub.pickup_point, picnicConfig);
+                    } else {
+                        verifiedAttendees++;
+                    }
+                }
+            } else if (sub.status === 'pending') {
                 moneyPending += sub.amount || 0;
+                for (const person of people) {
+                    if (person.cancelled) {
+                        cancelledAttendees++;
+                    } else {
+                        pendingAttendees++;
+                    }
+                }
             }
         }
 
         return {
             verifiedAttendees,
             pendingAttendees,
+            cancelledAttendees,
             moneyReceived,
+            moneyCancelled,
             moneyPending,
         };
-    }, [submissions]);
+    }, [submissions, picnicConfig]);
 
     // 1. Pickup Point Breakdown
     const pickupBreakdown = useMemo(() => {
@@ -209,9 +228,10 @@ export default function ReadOnlySummaryPage() {
         const pendingCounts: Record<string, number> = {};
 
         for (const sub of submissions) {
-            if (sub.status === 'cancelled') continue;
+            if (sub.status !== 'verified' && sub.status !== 'pending') continue;
+            const count = (sub.people || []).filter(p => !p.cancelled).length;
+            if (count === 0) continue;
             const point = sub.pickup_point || 'Self';
-            const count = sub.people?.length || 0;
             if (sub.status === 'verified') {
                 verifiedCounts[point] = (verifiedCounts[point] || 0) + count;
             } else {
@@ -248,9 +268,10 @@ export default function ReadOnlySummaryPage() {
         };
 
         for (const sub of submissions) {
-            if (sub.status === 'cancelled') continue;
+            if (sub.status !== 'verified' && sub.status !== 'pending') continue;
             const bucket = sub.status === 'verified' ? 'verified' : 'pending';
             for (const person of sub.people || []) {
+                if (person.cancelled) continue;
                 const key = classifyGender(person.gender);
                 counts[key][bucket]++;
             }
@@ -301,9 +322,10 @@ export default function ReadOnlySummaryPage() {
         };
 
         for (const sub of submissions) {
-            if (sub.status === 'cancelled') continue;
+            if (sub.status !== 'verified' && sub.status !== 'pending') continue;
             const bucket = sub.status === 'verified' ? 'verified' : 'pending';
             for (const person of sub.people || []) {
+                if (person.cancelled) continue;
                 if (isChildAgeGroup(person.ageGroup)) {
                     counts.child[bucket]++;
                 } else {
@@ -352,8 +374,9 @@ export default function ReadOnlySummaryPage() {
         let unspecifiedPending = 0;
 
         for (const sub of submissions) {
-            if (sub.status === 'cancelled') continue;
-            const count = sub.people?.length || 0;
+            if (sub.status !== 'verified' && sub.status !== 'pending') continue;
+            const count = (sub.people || []).filter(p => !p.cancelled).length;
+            if (count === 0) continue;
             const normalized = normalizeResidentialArea(sub.residential_area || '');
 
             if (!normalized) {
@@ -426,12 +449,13 @@ export default function ReadOnlySummaryPage() {
         }> = [];
 
         for (const sub of submissions) {
-            if (sub.status === 'cancelled') continue;
+            if (sub.status !== 'verified' && sub.status !== 'pending') continue;
             const subStatus: 'verified' | 'pending' = sub.status === 'verified' ? 'verified' : 'pending';
             const pickupPoint = sub.pickup_point || 'Self';
             const residentialArea = normalizeResidentialArea(sub.residential_area || '');
 
             (sub.people || []).forEach((person, idx) => {
+                if (person.cancelled) return;
                 list.push({
                     key: `${sub.id}-${idx}`,
                     name: person.name || 'Unnamed Attendee',
@@ -606,6 +630,11 @@ export default function ReadOnlySummaryPage() {
                             <p className="text-3xl font-black text-stone-900 font-mono tabular-nums tracking-tight">
                                 {metrics.verifiedAttendees.toLocaleString('en-IN')}
                             </p>
+                            {metrics.cancelledAttendees > 0 && (
+                                <p className="text-xs text-rose-600 font-semibold mt-1">
+                                    {metrics.cancelledAttendees} cancelled
+                                </p>
+                            )}
                         </div>
                     </div>
 
@@ -641,7 +670,9 @@ export default function ReadOnlySummaryPage() {
                                 ₹{metrics.moneyReceived.toLocaleString('en-IN')}
                             </p>
                             <p className="text-xs text-stone-500 font-medium mt-1">
-                                Verified &amp; approved payments
+                                {metrics.moneyCancelled > 0
+                                    ? `Includes ₹${metrics.moneyCancelled.toLocaleString('en-IN')} from cancelled`
+                                    : 'Verified & approved payments'}
                             </p>
                         </div>
                     </div>

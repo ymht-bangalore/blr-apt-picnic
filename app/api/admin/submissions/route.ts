@@ -2,6 +2,8 @@ import {NextResponse} from 'next/server';
 import {supabaseAdmin, isAdminSupabaseConfigured} from '@/lib/supabaseAdmin';
 import {ACTIVE_PICNIC_ID, PICNIC_LIST} from '@/lib/publicConfig';
 
+const VALID_STATUSES = new Set(['pending', 'verified', 'rejected']);
+
 // Common password check helper
 function verifyPassword(request: Request): boolean {
     const password = request.headers.get('x-admin-password');
@@ -85,10 +87,14 @@ export async function PATCH(request: Request) {
         const updatePayload: Record<string, unknown> = {};
 
         if (status !== undefined) {
-            if (typeof status !== 'string' || !status.trim()) {
-                return NextResponse.json({error: 'Invalid status parameter'}, {status: 400});
+            const normalizedStatus = typeof status === 'string' ? status.trim().toLowerCase() : '';
+            if (!VALID_STATUSES.has(normalizedStatus)) {
+                return NextResponse.json(
+                    {error: 'Invalid status parameter: must be pending, verified, or rejected'},
+                    {status: 400}
+                );
             }
-            updatePayload.status = status;
+            updatePayload.status = normalizedStatus;
         }
 
         if (people !== undefined) {
@@ -104,6 +110,11 @@ export async function PATCH(request: Request) {
                     rest.gender = 'f';
                 } else {
                     delete rest.gender;
+                }
+                if (rest.cancelled === true) {
+                    rest.cancelled = true;
+                } else {
+                    delete rest.cancelled;
                 }
                 return rest;
             });

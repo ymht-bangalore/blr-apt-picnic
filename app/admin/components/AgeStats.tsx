@@ -8,6 +8,7 @@ interface Mahatma {
     name: string;
     mobile: string;
     ageGroup?: AgeGroupValue | string;
+    cancelled?: boolean;
 }
 
 interface Submission {
@@ -39,6 +40,7 @@ export default function AgeStats({submissions, picnicId}: AgeStatsProps) {
 
     verifiedSubmissions.forEach(sub => {
         sub.people?.forEach(person => {
+            if (person.cancelled) return;
             if (isChildAgeGroup(person.ageGroup)) {
                 childCount++;
             } else {
