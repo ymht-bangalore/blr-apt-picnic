@@ -4,8 +4,9 @@ import React, {useState} from 'react';
 import {CoordinatorMahatma, saveAttendanceToSupabase} from '@/lib/coordinatorDb';
 import {getChildShortLabel, publicConfig} from '@/lib/publicConfig';
 import {
-    Call24Filled,
-    Checkmark24Filled,
+    Call16Filled,
+    Checkmark16Filled,
+    Location12Filled,
     Warning24Regular,
     ArrowClockwise24Regular
 } from '@fluentui/react-icons';
@@ -16,9 +17,9 @@ interface MahatmaAttendanceCardProps {
 }
 
 export default function MahatmaAttendanceCard({
-                                                  mahatma,
-                                                  onAttendanceChange,
-                                              }: MahatmaAttendanceCardProps) {
+    mahatma,
+    onAttendanceChange,
+}: MahatmaAttendanceCardProps) {
     const [isAttended, setIsAttended] = useState<boolean>(mahatma.attended);
     const [isSaving, setIsSaving] = useState<boolean>(false);
     const [saveError, setSaveError] = useState<string>('');
@@ -28,6 +29,7 @@ export default function MahatmaAttendanceCard({
     const childBadgeLabel = getChildShortLabel(mahatma.ageGroup, publicConfig);
 
     const handleToggleAttendance = async () => {
+        if (isSaving) return;
         const nextState = !isAttended;
         setIsAttended(nextState); // Optimistic UI update
         setIsSaving(true);
@@ -53,117 +55,126 @@ export default function MahatmaAttendanceCard({
 
     return (
         <div
-            className={`p-4 sm:p-5 rounded-2xl border transition-all duration-200 ${
+            className={`px-3.5 py-3 sm:px-5 sm:py-3.5 transition-colors duration-150 ${
                 isAttended
-                    ? 'bg-stone-100/80 border-stone-300 opacity-80 shadow-xs'
-                    : 'bg-white border-stone-200 hover:border-stone-300 shadow-xs'
+                    ? 'bg-emerald-50/40'
+                    : 'bg-white hover:bg-stone-50/60'
             }`}
         >
             <div className="flex items-center justify-between gap-3">
-                {/* Left Side: Checkbox & Name */}
-                <div className="flex items-start gap-3.5 min-w-0">
-                    {/* Custom Touch-Friendly Accessible Checkbox */}
-                    <button
-                        type="button"
-                        role="checkbox"
-                        aria-checked={isAttended}
-                        aria-label={`Toggle attendance for ${mahatma.name}`}
-                        disabled={isSaving}
-                        onClick={handleToggleAttendance}
-                        className={`w-8 h-8 rounded-xl shrink-0 flex items-center justify-center transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer mt-0.5 ${
+                {/* Left & Middle: Tappable Attendance Row */}
+                <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={isAttended}
+                    aria-label={`Toggle attendance for ${mahatma.name}`}
+                    disabled={isSaving}
+                    onClick={handleToggleAttendance}
+                    className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer focus:outline-none group"
+                >
+                    {/* Checkbox */}
+                    <span
+                        className={`w-7 h-7 rounded-lg shrink-0 flex items-center justify-center transition-all duration-150 ${
                             isAttended
-                                ? 'bg-stone-700 text-white shadow-sm scale-105'
-                                : 'bg-stone-100 hover:bg-stone-200 border-2 border-stone-300 text-transparent'
+                                ? 'bg-emerald-600 border-2 border-emerald-600 text-white shadow-2xs'
+                                : 'bg-white border-2 border-stone-300 group-hover:border-emerald-500 text-transparent'
                         }`}
                     >
                         {isSaving ? (
-                            <ArrowClockwise24Regular className="w-4 h-4 animate-spin text-stone-500"/>
+                            <ArrowClockwise24Regular
+                                className={`w-4 h-4 animate-spin ${isAttended ? 'text-white' : 'text-stone-400'}`}
+                            />
                         ) : (
-                            <Checkmark24Filled className="w-5 h-5"/>
+                            <Checkmark16Filled className="w-4 h-4"/>
                         )}
-                    </button>
+                    </span>
 
-                    {/* Name & Metadata */}
-                    <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                            <h4
-                                onClick={handleToggleAttendance}
-                                className={`text-base sm:text-lg font-bold cursor-pointer select-none truncate ${
-                                    isAttended ? 'text-stone-700 line-through decoration-stone-400' : 'text-stone-900'
+                    {/* Consistent 2-Line Content */}
+                    <div className="min-w-0 flex-1">
+                        {/* Line 1: Name + Optional Child Badge */}
+                        <div className="flex items-center gap-1.5 min-w-0">
+                            <span
+                                className={`text-[15px] sm:text-base font-bold leading-snug truncate ${
+                                    isAttended
+                                        ? 'text-stone-400 line-through decoration-stone-400'
+                                        : 'text-stone-900'
                                 }`}
                             >
                                 {mahatma.name}
-                            </h4>
-
-                            {mahatma.boardingStop && (
-                                <span
-                                    className="px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200/80 text-[11px] font-bold">
-                                    📍 {mahatma.boardingStop}
-                                </span>
-                            )}
+                            </span>
 
                             {childBadgeLabel && (
-                                <span
-                                    className="px-2 py-0.5 rounded-md bg-purple-100 text-purple-900 text-[11px] font-extrabold uppercase tracking-wider">
+                                <span className="shrink-0 px-1.5 py-0.5 rounded-md bg-violet-50 text-violet-700 border border-violet-200/70 text-[10px] font-bold leading-none">
                                     {childBadgeLabel}
                                 </span>
                             )}
-
-                            {isAttended && (
-                                <span
-                                    className="px-2 py-0.5 rounded-md bg-stone-200 text-stone-700 text-[11px] font-extrabold uppercase tracking-wider border border-stone-300/60">
-                                    Boarded
-                                </span>
-                            )}
                         </div>
 
-                        {/* Contact details text */}
-                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-500 mt-1">
+                        {/* Line 2: Stop Chip + Phone Number */}
+                        <div className="flex items-center flex-wrap gap-x-2 gap-y-1 mt-1">
+                            {mahatma.boardingStop && (
+                                <span
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-semibold leading-none border ${
+                                        isAttended
+                                            ? 'bg-stone-100/80 text-stone-500 border-stone-200/70'
+                                            : 'bg-sky-50/90 text-sky-700 border-sky-200/70'
+                                    }`}
+                                >
+                                    <Location12Filled
+                                        className={`w-3 h-3 shrink-0 ${
+                                            isAttended ? 'text-stone-400' : 'text-sky-500'
+                                        }`}
+                                    />
+                                    <span className="truncate max-w-36">{mahatma.boardingStop}</span>
+                                </span>
+                            )}
+
                             {phoneToCall ? (
-                                <span className="font-semibold text-stone-700">
-                                    📞 {phoneToCall} {!isPrimaryContact && `(${mahatma.primaryRegistrantName})`}
+                                <span className="text-xs font-mono tabular-nums font-medium text-stone-500 truncate">
+                                    {phoneToCall}
+                                    {!isPrimaryContact && (
+                                        <span className="font-sans text-[11px] text-stone-400 ml-1">
+                                            ({mahatma.primaryRegistrantName})
+                                        </span>
+                                    )}
                                 </span>
                             ) : (
-                                <span className="italic text-stone-400">No mobile number</span>
+                                <span className="text-[11px] italic text-stone-400">No mobile</span>
                             )}
-
-                            {/*{mahatma.registrationStatus && (*/}
-                            {/*    <span className={`capitalize font-bold ${*/}
-                            {/*        mahatma.registrationStatus === 'verified' ? 'text-emerald-700' : 'text-amber-700'*/}
-                            {/*    }`}>*/}
-                            {/*        • {mahatma.registrationStatus}*/}
-                            {/*    </span>*/}
-                            {/*)}*/}
                         </div>
                     </div>
-                </div>
+                </button>
 
-                {/* Right Side: Call Button */}
+                {/* Right: Refined Call Action */}
                 <div className="shrink-0">
                     {phoneToCall ? (
                         <a
                             href={`tel:${phoneToCall}`}
-                            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold shadow-sm transition-all focus:outline-none focus:ring-2 focus:ring-emerald-500 active:scale-95"
+                            className={`w-10 h-10 sm:w-auto sm:h-9 sm:px-3 rounded-xl inline-flex items-center justify-center gap-1.5 border text-xs font-bold transition-all active:scale-95 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 ${
+                                isAttended
+                                    ? 'bg-white border-stone-200 text-stone-400 hover:text-emerald-700 hover:border-emerald-200 hover:bg-emerald-50'
+                                    : 'bg-emerald-50 border-emerald-200/80 text-emerald-700 hover:bg-emerald-600 hover:border-emerald-600 hover:text-white'
+                            }`}
+                            aria-label={`Call ${mahatma.name} at ${phoneToCall}`}
                             title={`Call ${mahatma.name} (${phoneToCall})`}
                         >
-                            <Call24Filled className="w-4 h-4"/>
+                            <Call16Filled className="w-4 h-4 shrink-0"/>
                             <span className="hidden sm:inline">Call</span>
                         </a>
                     ) : (
-                        <button
-                            type="button"
-                            disabled
-                            className="px-3 py-2 rounded-xl bg-stone-100 text-stone-400 text-xs font-semibold cursor-not-allowed"
+                        <span
+                            className="w-10 h-10 sm:w-auto sm:h-9 sm:px-3 rounded-xl inline-flex items-center justify-center bg-stone-50 border border-stone-150 text-stone-300 text-xs font-semibold select-none"
+                            title="No mobile number available"
                         >
-                            No Phone
-                        </button>
+                            <Call16Filled className="w-4 h-4 shrink-0"/>
+                        </span>
                     )}
                 </div>
             </div>
 
             {/* Save Error Alert */}
             {saveError && (
-                <div className="mt-2 text-xs font-bold text-red-600 flex items-center gap-1">
+                <div className="mt-2 pl-10 text-xs font-bold text-red-600 flex items-center gap-1">
                     <Warning24Regular className="w-4 h-4 shrink-0"/>
                     <span>{saveError}</span>
                 </div>

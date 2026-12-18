@@ -344,38 +344,38 @@ export default function PickupPointPage() {
 
             {/* Mahatmas Manifest List */}
             {!loading && !error && (
-                <div className="space-y-3">
-                    {filteredMahatmas.length > 0 ? (
-                        filteredMahatmas.map((m) => (
+                filteredMahatmas.length > 0 ? (
+                    <div className="bg-white rounded-2xl border border-stone-200/80 shadow-xs divide-y divide-stone-100 overflow-hidden">
+                        {filteredMahatmas.map((m) => (
                             <MahatmaAttendanceCard
                                 key={m.uniqueKey}
                                 mahatma={m}
                                 onAttendanceChange={handleAttendanceChange}
                             />
-                        ))
-                    ) : (
-                        <div className="p-12 text-center bg-white rounded-3xl border border-stone-200 space-y-2">
-                            <p className="text-base font-bold text-stone-700">
-                                {mahatmas.length === 0
-                                    ? `No mahatmas registered for ${pickupName} yet.`
-                                    : 'No mahatmas match your current filters.'}
-                            </p>
-                            {(searchQuery || statusFilter !== 'all' || stopFilter !== 'all') && (
-                                <button
-                                    type="button"
-                                    onClick={() => {
-                                        setSearchQuery('');
-                                        setStatusFilter('all');
-                                        setStopFilter('all');
-                                    }}
-                                    className="text-xs font-extrabold text-primary hover:underline"
-                                >
-                                    Reset filters
-                                </button>
-                            )}
-                        </div>
-                    )}
-                </div>
+                        ))}
+                    </div>
+                ) : (
+                    <div className="p-12 text-center bg-white rounded-3xl border border-stone-200 space-y-2">
+                        <p className="text-base font-bold text-stone-700">
+                            {mahatmas.length === 0
+                                ? `No mahatmas registered for ${pickupName} yet.`
+                                : 'No mahatmas match your current filters.'}
+                        </p>
+                        {(searchQuery || statusFilter !== 'all' || stopFilter !== 'all') && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setSearchQuery('');
+                                    setStatusFilter('all');
+                                    setStopFilter('all');
+                                }}
+                                className="text-xs font-extrabold text-primary hover:underline"
+                            >
+                                Reset filters
+                            </button>
+                        )}
+                    </div>
+                )
             )}
         </main>
     );
