@@ -1,12 +1,10 @@
 'use client';
 
 import React from 'react';
-import {publicConfig} from '@/lib/publicConfig';
 import {
     VehicleBus24Regular,
     Clock24Regular,
-    ArrowClockwise24Regular,
-    ShieldCheckmark24Filled
+    ArrowClockwise24Regular
 } from '@fluentui/react-icons';
 
 interface CoordinatorHeaderProps {
@@ -33,24 +31,9 @@ export default function CoordinatorHeader({
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
                     {/* Left Brand / Title Info */}
                     <div>
-                        <div className="flex flex-wrap items-center gap-2 mb-2">
-                            <span
-                                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary-light text-primary text-xs font-extrabold uppercase tracking-wider">
-                                <ShieldCheckmark24Filled className="w-4 h-4"/>
-                                Coordinator Portal
-                            </span>
-                            <span
-                                className="inline-flex items-center px-3 py-1 rounded-full bg-stone-100 text-stone-700 text-xs font-extrabold uppercase tracking-wider border border-stone-200">
-                                {publicConfig.label}
-                            </span>
-                        </div>
-
                         <h1 className="text-2xl sm:text-3xl lg:text-4xl font-black text-stone-900 tracking-tight">
-                            {publicConfig.title}
+                            Picnic Bus Attendance
                         </h1>
-                        <p className="text-stone-600 font-medium text-sm sm:text-base mt-1">
-                            Boarding Attendance & Route Management Hub
-                        </p>
                     </div>
 
                     {/* Quick Action Navigation Links */}

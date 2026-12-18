@@ -200,8 +200,8 @@ export const PICNICS: Record<string, PicnicConfig> = {
                 stops: [
                     'Akshay Nagar',
                     'Rammoorthy Nagar',
-                    'Marathalli',
-                    'Mahadevpura'
+                    'KR Puram',
+                    'Marathalli'
                 ],
             },
             {

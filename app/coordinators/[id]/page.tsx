@@ -242,7 +242,7 @@ export default function PickupPointPage() {
                                     : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
                             }`}
                         >
-                            All Stops ({mahatmas.length})
+                            All ({mahatmas.length})
                         </button>
                         {availableStops.map((stop) => {
                             const count = currentStat?.stopCounts?.[stop] || 0;

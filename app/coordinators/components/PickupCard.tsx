@@ -113,7 +113,7 @@ export default function PickupCard({stat}: PickupCardProps) {
                 href={`/coordinators/${stat.id}`}
                 className="w-full inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-2xl bg-stone-900 hover:bg-primary text-white text-sm font-bold transition-all focus:outline-none focus:ring-2 focus:ring-primary shadow-xs group-hover:shadow-md"
             >
-                <span>Track Attendance & Call List</span>
+                <span>Track Attendance</span>
                 <ArrowRight24Regular className="w-4 h-4 transition-transform group-hover:translate-x-1"/>
             </Link>
         </div>
