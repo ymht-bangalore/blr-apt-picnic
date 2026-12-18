@@ -2,7 +2,7 @@
 
 import React from 'react';
 import Link from 'next/link';
-import {PickupPointStat} from '@/lib/coordinatorDb';
+import {getStopColorTheme, PickupPointStat} from '@/lib/coordinatorDb';
 import {
     Location24Filled,
     VehicleBus24Filled,
@@ -95,15 +95,24 @@ export default function PickupCard({stat}: PickupCardProps) {
 
                 {activeStopEntries.length > 0 && (
                     <div className="mb-5 flex flex-wrap gap-1.5">
-                        {activeStopEntries.map(item => (
-                            <span
-                                key={item.label}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-stone-100 border border-stone-200/80 text-[11px] font-semibold text-stone-700"
-                            >
-                                <span>{item.label}</span>
-                                <span className="font-mono font-extrabold text-primary">{item.count}</span>
-                            </span>
-                        ))}
+                        {activeStopEntries.map(item => {
+                            const isUnset = item.label === 'Stop TBD';
+                            const stopTheme = isUnset ? null : getStopColorTheme(item.label, stat.stops);
+                            return (
+                                <span
+                                    key={item.label}
+                                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg border text-[11px] font-semibold ${
+                                        stopTheme
+                                            ? stopTheme.badge
+                                            : 'bg-stone-100 border-stone-200/80 text-stone-600'
+                                    }`}
+                                >
+                                    {stopTheme && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${stopTheme.dot}`}/>}
+                                    <span>{item.label}</span>
+                                    <span className="font-mono font-extrabold">{item.count}</span>
+                                </span>
+                            );
+                        })}
                     </div>
                 )}
             </div>

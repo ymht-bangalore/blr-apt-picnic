@@ -58,6 +58,73 @@ export interface PickupPointStat {
     mahatmas: CoordinatorMahatma[];
 }
 
+export interface StopColorTheme {
+    badge: string;
+    icon: string;
+    dot: string;
+    activeChip: string;
+}
+
+const STOP_COLOR_THEMES: StopColorTheme[] = [
+    {
+        badge: 'bg-sky-50 text-sky-700 border-sky-200/80',
+        icon: 'text-sky-500',
+        dot: 'bg-sky-500',
+        activeChip: 'bg-sky-600 text-white border-sky-600 shadow-xs',
+    },
+    {
+        badge: 'bg-violet-50 text-violet-700 border-violet-200/80',
+        icon: 'text-violet-500',
+        dot: 'bg-violet-500',
+        activeChip: 'bg-violet-600 text-white border-violet-600 shadow-xs',
+    },
+    {
+        badge: 'bg-amber-50 text-amber-800 border-amber-200/80',
+        icon: 'text-amber-500',
+        dot: 'bg-amber-500',
+        activeChip: 'bg-amber-600 text-white border-amber-600 shadow-xs',
+    },
+    {
+        badge: 'bg-rose-50 text-rose-700 border-rose-200/80',
+        icon: 'text-rose-500',
+        dot: 'bg-rose-500',
+        activeChip: 'bg-rose-600 text-white border-rose-600 shadow-xs',
+    },
+    {
+        badge: 'bg-teal-50 text-teal-700 border-teal-200/80',
+        icon: 'text-teal-500',
+        dot: 'bg-teal-500',
+        activeChip: 'bg-teal-600 text-white border-teal-600 shadow-xs',
+    },
+    {
+        badge: 'bg-orange-50 text-orange-800 border-orange-200/80',
+        icon: 'text-orange-500',
+        dot: 'bg-orange-500',
+        activeChip: 'bg-orange-600 text-white border-orange-600 shadow-xs',
+    },
+];
+
+/**
+ * Returns a consistent, distinct color theme for a boarding stop within its bus route.
+ */
+export function getStopColorTheme(stopName?: string | null, busStops?: string[]): StopColorTheme {
+    const clean = (stopName || '').trim();
+    if (!clean) return STOP_COLOR_THEMES[0];
+
+    if (busStops && busStops.length > 0) {
+        const idx = busStops.findIndex(s => s.toLowerCase() === clean.toLowerCase());
+        if (idx >= 0) {
+            return STOP_COLOR_THEMES[idx % STOP_COLOR_THEMES.length];
+        }
+    }
+
+    let hash = 0;
+    for (let i = 0; i < clean.length; i++) {
+        hash = (hash * 31 + clean.charCodeAt(i)) >>> 0;
+    }
+    return STOP_COLOR_THEMES[hash % STOP_COLOR_THEMES.length];
+}
+
 /**
  * Normalizes a bus or pickup point name into a clean URL-friendly slug.
  */

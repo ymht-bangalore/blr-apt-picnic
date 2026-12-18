@@ -1,8 +1,8 @@
 'use client';
 
 import React, {useState} from 'react';
-import {CoordinatorMahatma, saveAttendanceToSupabase} from '@/lib/coordinatorDb';
-import {getChildShortLabel, publicConfig} from '@/lib/publicConfig';
+import {CoordinatorMahatma, getStopColorTheme, saveAttendanceToSupabase} from '@/lib/coordinatorDb';
+import {getBusConfig, getChildShortLabel, publicConfig} from '@/lib/publicConfig';
 import {
     Call16Filled,
     Checkmark16Filled,
@@ -27,6 +27,8 @@ export default function MahatmaAttendanceCard({
     const phoneToCall = mahatma.mobile || mahatma.primaryMobile || '';
     const isPrimaryContact = Boolean(mahatma.mobile);
     const childBadgeLabel = getChildShortLabel(mahatma.ageGroup, publicConfig);
+    const busStops = getBusConfig(mahatma.assignedBus || mahatma.pickupPointSlug, publicConfig)?.stops;
+    const stopTheme = getStopColorTheme(mahatma.boardingStop, busStops);
 
     const handleToggleAttendance = async () => {
         if (isSaving) return;
@@ -117,12 +119,12 @@ export default function MahatmaAttendanceCard({
                                     className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-semibold leading-none border ${
                                         isAttended
                                             ? 'bg-stone-100/80 text-stone-500 border-stone-200/70'
-                                            : 'bg-sky-50/90 text-sky-700 border-sky-200/70'
+                                            : stopTheme.badge
                                     }`}
                                 >
                                     <Location12Filled
                                         className={`w-3 h-3 shrink-0 ${
-                                            isAttended ? 'text-stone-400' : 'text-sky-500'
+                                            isAttended ? 'text-stone-400' : stopTheme.icon
                                         }`}
                                     />
                                     <span className="truncate max-w-36">{mahatma.boardingStop}</span>

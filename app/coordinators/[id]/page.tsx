@@ -7,6 +7,7 @@ import {
     fetchCoordinatorSubmissions,
     processPickupPointStats,
     getPickupPointName,
+    getStopColorTheme,
     CoordinatorMahatma,
     PickupPointStat,
     SubmissionRecord
@@ -246,18 +247,25 @@ export default function PickupPointPage() {
                         </button>
                         {availableStops.map((stop) => {
                             const count = currentStat?.stopCounts?.[stop] || 0;
+                            const stopTheme = getStopColorTheme(stop, availableStops);
+                            const isSelected = stopFilter === stop;
                             return (
                                 <button
                                     key={stop}
                                     type="button"
                                     onClick={() => setStopFilter(stop)}
-                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                                        stopFilter === stop
-                                            ? 'bg-primary text-white shadow-xs'
-                                            : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer whitespace-nowrap ${
+                                        isSelected
+                                            ? stopTheme.activeChip
+                                            : `${stopTheme.badge} hover:opacity-85`
                                     }`}
                                 >
-                                    {stop} ({count})
+                                    <span
+                                        className={`w-2 h-2 rounded-full shrink-0 ${
+                                            isSelected ? 'bg-white' : stopTheme.dot
+                                        }`}
+                                    />
+                                    <span>{stop} ({count})</span>
                                 </button>
                             );
                         })}
