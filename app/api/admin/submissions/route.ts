@@ -1,6 +1,6 @@
 import {NextResponse} from 'next/server';
 import {supabaseAdmin, isAdminSupabaseConfigured} from '@/lib/supabaseAdmin';
-import {ACTIVE_PICNIC_ID, PICNIC_LIST} from '@/lib/publicConfig';
+import {ACTIVE_PICNIC_ID, PICNIC_LIST, isSelfPickup} from '@/lib/publicConfig';
 
 const VALID_STATUSES = new Set(['pending', 'verified', 'rejected']);
 
@@ -75,11 +75,17 @@ export async function PATCH(request: Request) {
         }
 
         const body = await request.json();
-        const {id, status, people} = body ?? {};
+        const {id, status, people, assigned_bus, boarding_stop} = body ?? {};
 
-        if (!id || (status === undefined && people === undefined)) {
+        if (
+            !id ||
+            (status === undefined &&
+                people === undefined &&
+                assigned_bus === undefined &&
+                boarding_stop === undefined)
+        ) {
             return NextResponse.json(
-                {error: 'Missing required parameters: id and at least one of status or people'},
+                {error: 'Missing required parameters: id and at least one field to update'},
                 {status: 400}
             );
         }
@@ -116,8 +122,40 @@ export async function PATCH(request: Request) {
                 } else {
                     delete rest.cancelled;
                 }
+                const rawPersonBus = typeof rest.assigned_bus === 'string' ? rest.assigned_bus.trim() : '';
+                if (rawPersonBus) {
+                    rest.assigned_bus = rawPersonBus;
+                    const rawPersonStop = typeof rest.boarding_stop === 'string' ? rest.boarding_stop.trim() : '';
+                    if (rawPersonStop && !isSelfPickup(rawPersonBus)) {
+                        rest.boarding_stop = rawPersonStop;
+                    } else {
+                        delete rest.boarding_stop;
+                    }
+                } else {
+                    delete rest.assigned_bus;
+                    delete rest.boarding_stop;
+                }
                 return rest;
             });
+        }
+
+        if (assigned_bus !== undefined) {
+            if (assigned_bus !== null && typeof assigned_bus !== 'string') {
+                return NextResponse.json({error: 'Invalid assigned_bus parameter'}, {status: 400});
+            }
+            const cleanBus = typeof assigned_bus === 'string' ? assigned_bus.trim() : '';
+            updatePayload.assigned_bus = cleanBus || null;
+            if (!cleanBus && boarding_stop === undefined) {
+                updatePayload.boarding_stop = null;
+            }
+        }
+
+        if (boarding_stop !== undefined) {
+            if (boarding_stop !== null && typeof boarding_stop !== 'string') {
+                return NextResponse.json({error: 'Invalid boarding_stop parameter'}, {status: 400});
+            }
+            const cleanStop = typeof boarding_stop === 'string' ? boarding_stop.trim() : '';
+            updatePayload.boarding_stop = updatePayload.assigned_bus === null ? null : (cleanStop || null);
         }
 
         if (isAdminSupabaseConfigured && supabaseAdmin) {
@@ -129,6 +167,18 @@ export async function PATCH(request: Request) {
 
             if (error) {
                 console.error('Database update error:', error);
+                const isMissingBusColumn =
+                    (error.code === 'PGRST204' || error.code === '42703') &&
+                    (error.message?.includes('assigned_bus') || error.message?.includes('boarding_stop'));
+                if (isMissingBusColumn) {
+                    return NextResponse.json(
+                        {
+                            error:
+                                "Database is missing 'assigned_bus'/'boarding_stop' columns. Please run supabase_migration_bus_assignment.sql in Supabase SQL Editor.",
+                        },
+                        {status: 500}
+                    );
+                }
                 return NextResponse.json({error: `Database error: ${error.message}`}, {status: 500});
             }
 

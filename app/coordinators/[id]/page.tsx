@@ -34,6 +34,7 @@ export default function PickupPointPage() {
     // Search and filter state
     const [searchQuery, setSearchQuery] = useState<string>('');
     const [statusFilter, setStatusFilter] = useState<'all' | 'boarded' | 'pending'>('all');
+    const [stopFilter, setStopFilter] = useState<string>('all');
 
     const pickupName = getPickupPointName(pickupId);
 
@@ -92,12 +93,22 @@ export default function PickupPointPage() {
         });
     };
 
-    // Filter mahatmas based on search query and status filter, keeping only verified & always sorted
+    // Filter mahatmas based on search query, stop filter, and status filter, keeping only verified & always sorted
     const mahatmas = currentStat?.mahatmas || [];
+    const availableStops = currentStat?.stops || [];
+    const hasStopFilters = availableStops.length > 0 || mahatmas.some(m => Boolean(m.boardingStop));
+    const hasUnsetStop = mahatmas.some(m => !m.boardingStop);
+
     const filteredMahatmas = mahatmas
         .filter(m => {
             // Keep only verified status & ignore rest
             if (m.registrationStatus !== 'verified') return false;
+
+            // Boarding stop filter
+            if (stopFilter !== 'all') {
+                if (stopFilter === '__unset__' && m.boardingStop) return false;
+                if (stopFilter !== '__unset__' && m.boardingStop !== stopFilter) return false;
+            }
 
             // Status filter
             if (statusFilter === 'boarded' && !m.attended) return false;
@@ -109,7 +120,8 @@ export default function PickupPointPage() {
                 const nameMatch = m.name.toLowerCase().includes(q);
                 const mobileMatch = m.mobile.includes(q) || m.primaryMobile.includes(q);
                 const registrantMatch = m.primaryRegistrantName.toLowerCase().includes(q);
-                return nameMatch || mobileMatch || registrantMatch;
+                const stopMatch = (m.boardingStop || '').toLowerCase().includes(q);
+                return nameMatch || mobileMatch || registrantMatch || stopMatch;
             }
 
             return true;
@@ -205,7 +217,7 @@ export default function PickupPointPage() {
 
             {/* Filter & Search Bar */}
             <div
-                className="bg-white rounded-2xl p-4 shadow-sm border border-stone-200 mb-4 flex flex-col sm:flex-row items-center justify-between gap-4">
+                className="bg-white rounded-2xl p-4 shadow-sm border border-stone-200 mb-4 flex flex-col gap-3">
                 {/* Search Box */}
                 <div className="relative w-full sm:w-80">
                     <Search24Regular className="absolute left-3.5 top-1/2 -translate-y-1/2 text-stone-400 w-4 h-4"/>
@@ -213,10 +225,57 @@ export default function PickupPointPage() {
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Search name or mobile..."
+                        placeholder={hasStopFilters ? 'Search name, mobile, or stop...' : 'Search name or mobile...'}
                         className="w-full pl-10 pr-4 py-2 rounded-xl bg-stone-50 border border-stone-200 text-sm font-semibold placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-primary"
                     />
                 </div>
+
+                {/* Boarding Stop Filter Chips */}
+                {hasStopFilters && (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                            type="button"
+                            onClick={() => setStopFilter('all')}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                                stopFilter === 'all'
+                                    ? 'bg-stone-900 text-white shadow-xs'
+                                    : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                            }`}
+                        >
+                            All Stops ({mahatmas.length})
+                        </button>
+                        {availableStops.map((stop) => {
+                            const count = currentStat?.stopCounts?.[stop] || 0;
+                            return (
+                                <button
+                                    key={stop}
+                                    type="button"
+                                    onClick={() => setStopFilter(stop)}
+                                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                                        stopFilter === stop
+                                            ? 'bg-primary text-white shadow-xs'
+                                            : 'bg-stone-100 text-stone-700 hover:bg-stone-200'
+                                    }`}
+                                >
+                                    {stop} ({count})
+                                </button>
+                            );
+                        })}
+                        {hasUnsetStop && (
+                            <button
+                                type="button"
+                                onClick={() => setStopFilter('__unset__')}
+                                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                                    stopFilter === '__unset__'
+                                        ? 'bg-amber-600 text-white shadow-xs'
+                                        : 'bg-amber-50 text-amber-800 border border-amber-200/70 hover:bg-amber-100'
+                                }`}
+                            >
+                                Stop TBD ({currentStat?.stopCounts?.['__unset__'] || 0})
+                            </button>
+                        )}
+                    </div>
+                )}
 
                 {/* Status Filter Chips */}
                 {/*<div className="flex items-center gap-1.5 w-full sm:w-auto overflow-x-auto pb-1 sm:pb-0">*/}
@@ -301,12 +360,13 @@ export default function PickupPointPage() {
                                     ? `No mahatmas registered for ${pickupName} yet.`
                                     : 'No mahatmas match your current filters.'}
                             </p>
-                            {(searchQuery || statusFilter !== 'all') && (
+                            {(searchQuery || statusFilter !== 'all' || stopFilter !== 'all') && (
                                 <button
                                     type="button"
                                     onClick={() => {
                                         setSearchQuery('');
                                         setStatusFilter('all');
+                                        setStopFilter('all');
                                     }}
                                     className="text-xs font-extrabold text-primary hover:underline"
                                 >

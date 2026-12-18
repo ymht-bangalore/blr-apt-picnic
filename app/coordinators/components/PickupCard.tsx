@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {PickupPointStat} from '@/lib/coordinatorDb';
 import {
     Location24Filled,
+    VehicleBus24Filled,
     CheckmarkCircle24Filled,
     ArrowRight24Regular
 } from '@fluentui/react-icons';
@@ -19,6 +20,16 @@ export default function PickupCard({stat}: PickupCardProps) {
         : 0;
 
     const isFullyBoarded = stat.totalRegistered > 0 && stat.totalAttended === stat.totalRegistered;
+    const isBusRoute = Boolean(stat.stops && stat.stops.length > 0);
+    const activeStopEntries = stat.stopCounts
+        ? [
+            ...(stat.stops || []).map(stop => ({label: stop, count: stat.stopCounts?.[stop] || 0})),
+            ...Object.keys(stat.stopCounts)
+                .filter(k => k !== '__unset__' && !(stat.stops || []).includes(k))
+                .map(stop => ({label: stop, count: stat.stopCounts?.[stop] || 0})),
+            ...(stat.stopCounts['__unset__'] ? [{label: 'Stop TBD', count: stat.stopCounts['__unset__']}] : []),
+        ].filter(item => item.count > 0)
+        : [];
 
     return (
         <div
@@ -33,14 +44,18 @@ export default function PickupCard({stat}: PickupCardProps) {
                     <div className="flex items-center gap-3">
                         <div
                             className="w-12 h-12 rounded-2xl bg-amber-500/10 text-primary flex items-center justify-center font-bold shrink-0">
-                            <Location24Filled className="w-6 h-6 text-primary"/>
+                            {isBusRoute ? (
+                                <VehicleBus24Filled className="w-6 h-6 text-primary"/>
+                            ) : (
+                                <Location24Filled className="w-6 h-6 text-primary"/>
+                            )}
                         </div>
                         <div>
                             <h3 className="text-xl font-bold text-stone-900 group-hover:text-primary transition-colors leading-snug">
                                 {stat.name}
                             </h3>
                             <p className="text-xs font-semibold text-stone-500 mt-0.5">
-                                Bus Boarding Point
+                                {isBusRoute ? 'Bus Route' : 'Bus Boarding Point'}
                             </p>
                         </div>
                     </div>
@@ -77,6 +92,20 @@ export default function PickupCard({stat}: PickupCardProps) {
                         />
                     </div>
                 </div>
+
+                {activeStopEntries.length > 0 && (
+                    <div className="mb-5 flex flex-wrap gap-1.5">
+                        {activeStopEntries.map(item => (
+                            <span
+                                key={item.label}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-stone-100 border border-stone-200/80 text-[11px] font-semibold text-stone-700"
+                            >
+                                <span>{item.label}</span>
+                                <span className="font-mono font-extrabold text-primary">{item.count}</span>
+                            </span>
+                        ))}
+                    </div>
+                )}
             </div>
 
             {/* Action Button */}

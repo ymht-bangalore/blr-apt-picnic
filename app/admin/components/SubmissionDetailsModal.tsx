@@ -15,6 +15,7 @@ import {
     Call16Filled,
     Print20Regular,
     Location20Regular,
+    VehicleBus20Regular,
     VehicleCar20Regular,
     Home20Regular,
     Copy16Regular,
@@ -25,6 +26,7 @@ import {
     AgeGroupValue,
     getAgeGroupLabel,
     getAttendeeFare,
+    getBusStops,
     getPicnicConfig,
     formatPicnicLabel,
     isChildAgeGroup,
@@ -38,6 +40,8 @@ interface Mahatma {
     ageGroup?: AgeGroupValue | string;
     gender?: string;
     cancelled?: boolean;
+    assigned_bus?: string | null;
+    boarding_stop?: string | null;
 }
 
 interface Submission {
@@ -48,6 +52,8 @@ interface Submission {
     amount: number;
     pickup_point?: string;
     residential_area?: string | null;
+    assigned_bus?: string | null;
+    boarding_stop?: string | null;
     screenshot_url: string;
     status: string;
 }
@@ -57,6 +63,11 @@ interface SubmissionDetailsModalProps {
     onClose: () => void;
     onUpdateStatus: (id: string, newStatus: string) => Promise<void>;
     onUpdatePeople: (id: string, updatedPeople: Mahatma[]) => Promise<void>;
+    onUpdateBusAssignment: (
+        id: string,
+        assignedBus: string | null,
+        boardingStop: string | null
+    ) => Promise<void>;
     onViewScreenshot: (imageUrl: string, personName: string) => void;
 }
 
@@ -66,6 +77,8 @@ type GenderKey = 'm' | 'f' | '';
 interface PersonOverride {
     gender?: GenderKey;
     cancelled?: boolean;
+    assigned_bus?: string | null;
+    boarding_stop?: string | null;
 }
 
 function normalizeGender(gender?: string): GenderKey {
@@ -137,12 +150,18 @@ export default function SubmissionDetailsModal({
     onClose,
     onUpdateStatus,
     onUpdatePeople,
+    onUpdateBusAssignment,
     onViewScreenshot,
 }: SubmissionDetailsModalProps) {
     const [pendingStatus, setPendingStatus] = useState<StatusKey | null>(null);
     const [savedFeedback, setSavedFeedback] = useState(false);
     const [error, setError] = useState('');
     const [copiedKey, setCopiedKey] = useState<string | null>(null);
+
+    const [savingBus, setSavingBus] = useState(false);
+    const [busSavedFeedback, setBusSavedFeedback] = useState(false);
+    const busRequestIdRef = useRef(0);
+    const busSavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const [peopleOverrides, setPeopleOverrides] = useState<{
         submissionId: string;
@@ -185,6 +204,21 @@ export default function SubmissionDetailsModal({
                 delete updated.cancelled;
             }
         }
+        if ('assigned_bus' in override) {
+            if (override.assigned_bus) {
+                updated.assigned_bus = override.assigned_bus;
+            } else {
+                delete updated.assigned_bus;
+                delete updated.boarding_stop;
+            }
+        }
+        if ('boarding_stop' in override) {
+            if (override.boarding_stop && updated.assigned_bus && !isSelfPickup(updated.assigned_bus)) {
+                updated.boarding_stop = override.boarding_stop;
+            } else {
+                delete updated.boarding_stop;
+            }
+        }
         return updated;
     });
     const cancelledCount = localPeople.filter(p => Boolean(p.cancelled)).length;
@@ -206,8 +240,44 @@ export default function SubmissionDetailsModal({
             if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
             if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
             if (peopleSavedTimerRef.current) clearTimeout(peopleSavedTimerRef.current);
+            if (busSavedTimerRef.current) clearTimeout(busSavedTimerRef.current);
         };
     }, [onClose]);
+
+    const configuredBuses = picnicConfig.buses || [];
+    const selectedBus = submission.assigned_bus || '';
+    const selectedStop = submission.boarding_stop || '';
+    const availableStops = getBusStops(selectedBus, picnicConfig);
+    const showBusAssignment =
+        configuredBuses.length > 0 &&
+        (currentStatus === 'verified' || Boolean(selectedBus) || Boolean(selectedStop));
+
+    const handleBusChange = async (nextBus: string, nextStop: string | null) => {
+        const cleanBus = nextBus.trim() || null;
+        const cleanStop = cleanBus ? ((nextStop ?? '').trim() || null) : null;
+
+        setError('');
+        setBusSavedFeedback(false);
+        setSavingBus(true);
+
+        const requestId = ++busRequestIdRef.current;
+
+        try {
+            await onUpdateBusAssignment(submission.id, cleanBus, cleanStop);
+            if (requestId === busRequestIdRef.current) {
+                setSavingBus(false);
+                setBusSavedFeedback(true);
+                if (busSavedTimerRef.current) clearTimeout(busSavedTimerRef.current);
+                busSavedTimerRef.current = setTimeout(() => setBusSavedFeedback(false), 1800);
+            }
+        } catch (err: unknown) {
+            if (requestId === busRequestIdRef.current) {
+                setSavingBus(false);
+                const message = err instanceof Error ? err.message : 'Failed to update bus assignment.';
+                setError(message);
+            }
+        }
+    };
 
     const applyPersonUpdate = async (
         personIndex: number,
@@ -249,6 +319,26 @@ export default function SubmissionDetailsModal({
                 updated.cancelled = true;
             } else {
                 delete updated.cancelled;
+            }
+
+            const effectiveBus =
+                override && 'assigned_bus' in override
+                    ? (override.assigned_bus || '').trim()
+                    : (person.assigned_bus || '').trim();
+            if (effectiveBus) {
+                updated.assigned_bus = effectiveBus;
+                const effectiveStop =
+                    override && 'boarding_stop' in override
+                        ? (override.boarding_stop || '').trim()
+                        : (person.boarding_stop || '').trim();
+                if (effectiveStop && !isSelfPickup(effectiveBus)) {
+                    updated.boarding_stop = effectiveStop;
+                } else {
+                    delete updated.boarding_stop;
+                }
+            } else {
+                delete updated.assigned_bus;
+                delete updated.boarding_stop;
             }
             return updated;
         });
@@ -316,6 +406,22 @@ export default function SubmissionDetailsModal({
             personIndex,
             {cancelled: !isCurrentlyCancelled},
             'Failed to update attendee cancellation status. Please try again.'
+        );
+    };
+
+    const handlePersonBusChange = async (
+        personIndex: number,
+        nextBus: string,
+        nextStop: string | null
+    ) => {
+        const cleanBus = nextBus.trim() || null;
+        const cleanStop =
+            cleanBus && !isSelfPickup(cleanBus) ? ((nextStop ?? '').trim() || null) : null;
+
+        await applyPersonUpdate(
+            personIndex,
+            {assigned_bus: cleanBus, boarding_stop: cleanStop},
+            'Failed to update attendee bus assignment. Please try again.'
         );
     };
 
@@ -561,6 +667,103 @@ export default function SubmissionDetailsModal({
                         </div>
                     </div>
 
+                    {/* Bus & Boarding Stop Assignment (for approved registrations, even if cancelled) */}
+                    {showBusAssignment && (
+                        <div className="space-y-2.5 rounded-2xl border border-stone-200/80 bg-stone-50/60 p-4">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5">
+                                    <VehicleBus20Regular className="w-4 h-4 text-primary shrink-0"/>
+                                    <h4 className="text-[11px] font-bold text-stone-600 uppercase tracking-wider">
+                                        Bus &amp; Boarding Stop
+                                    </h4>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                    {savingBus ? (
+                                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-stone-500">
+                                            <ArrowSync16Regular className="w-3.5 h-3.5 animate-spin"/>
+                                            Saving…
+                                        </span>
+                                    ) : busSavedFeedback ? (
+                                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600">
+                                            <Checkmark16Regular className="w-3.5 h-3.5"/>
+                                            Saved
+                                        </span>
+                                    ) : (selectedBus || selectedStop) && currentStatus === 'verified' ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => handleBusChange('', null)}
+                                            className="text-[11px] font-bold text-stone-400 hover:text-stone-700 cursor-pointer"
+                                        >
+                                            Clear
+                                        </button>
+                                    ) : null}
+                                </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <div>
+                                    <label
+                                        htmlFor="modal-assigned-bus"
+                                        className="block text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1"
+                                    >
+                                        Assigned Bus
+                                    </label>
+                                    <select
+                                        id="modal-assigned-bus"
+                                        value={selectedBus}
+                                        disabled={savingBus || currentStatus !== 'verified'}
+                                        onChange={(e) => {
+                                            const nextBus = e.target.value;
+                                            const nextStops = getBusStops(nextBus, picnicConfig);
+                                            const keepStop = nextStops.includes(selectedStop) ? selectedStop : null;
+                                            void handleBusChange(nextBus, keepStop);
+                                        }}
+                                        className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl text-xs font-bold text-stone-800 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary disabled:opacity-50 cursor-pointer"
+                                    >
+                                        <option value="">Unassigned</option>
+                                        {configuredBuses.map((bus) => (
+                                            <option key={bus.id} value={bus.name}>
+                                                {bus.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label
+                                        htmlFor="modal-boarding-stop"
+                                        className="block text-[10px] font-bold uppercase tracking-wider text-stone-500 mb-1"
+                                    >
+                                        Boarding Stop
+                                    </label>
+                                    <select
+                                        id="modal-boarding-stop"
+                                        value={selectedStop}
+                                        disabled={savingBus || currentStatus !== 'verified' || !selectedBus || availableStops.length === 0}
+                                        onChange={(e) => void handleBusChange(selectedBus, e.target.value || null)}
+                                        className="w-full px-3 py-2 bg-white border border-stone-200 rounded-xl text-xs font-bold text-stone-800 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary disabled:opacity-50 disabled:bg-stone-100 cursor-pointer"
+                                    >
+                                        <option value="">
+                                            {!selectedBus
+                                                ? 'Select bus first'
+                                                : availableStops.length === 0
+                                                    ? 'No stop (Self)'
+                                                    : 'Select stop…'}
+                                        </option>
+                                        {availableStops.map((stop) => (
+                                            <option key={stop} value={stop}>
+                                                {stop}
+                                            </option>
+                                        ))}
+                                        {selectedStop && !availableStops.includes(selectedStop) && (
+                                            <option value={selectedStop}>{selectedStop}</option>
+                                        )}
+                                    </select>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
                     {/* Registered Attendees */}
                     <div className="space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
@@ -602,6 +805,15 @@ export default function SubmissionDetailsModal({
                                     const isChild = isChildAgeGroup(person.ageGroup);
                                     const isCancelled = Boolean(person.cancelled);
                                     const canToggleCancel = currentStatus === 'verified' || isCancelled;
+                                    const personBus = (person.assigned_bus || '').trim();
+                                    const personStop = (person.boarding_stop || '').trim();
+                                    const personStops = getBusStops(personBus, picnicConfig);
+                                    const showPersonBusOverride =
+                                        configuredBuses.length > 0 &&
+                                        (currentStatus === 'verified' || Boolean(personBus));
+                                    const entryDefaultLabel = selectedBus
+                                        ? `Same as entry (${selectedBus}${selectedStop ? ` · ${selectedStop}` : ''})`
+                                        : 'Same as entry (Unassigned)';
                                     const fare = getAttendeeFare(person.ageGroup, submission.pickup_point, picnicConfig);
                                     const phoneCopyKey = `phone-${idx}`;
                                     const gender = normalizeGender(person.gender);
@@ -609,10 +821,11 @@ export default function SubmissionDetailsModal({
                                     return (
                                         <div
                                             key={idx}
-                                            className={`flex items-center justify-between gap-3 px-4 py-3 transition-colors ${
+                                            className={`px-4 py-3 space-y-2.5 transition-colors ${
                                                 isCancelled ? 'bg-red-50/40 hover:bg-red-50/60' : 'hover:bg-stone-50/70'
                                             }`}
                                         >
+                                            <div className="flex items-center justify-between gap-3">
                                             <div className="flex items-center gap-3 min-w-0">
                                                 <div
                                                     className={`w-8 h-8 rounded-full flex items-center justify-center font-bold text-xs shrink-0 tabular-nums ${
@@ -761,6 +974,68 @@ export default function SubmissionDetailsModal({
                                                     </button>
                                                 )}
                                             </div>
+                                            </div>
+
+                                            {/* Per-attendee Bus & Stop Override */}
+                                            {showPersonBusOverride && (
+                                                <div className="pl-11 flex flex-wrap items-center gap-2">
+                                                    <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-stone-400 shrink-0">
+                                                        <VehicleBus20Regular className="w-3.5 h-3.5 text-stone-400"/>
+                                                        <span>Bus:</span>
+                                                    </div>
+                                                    <select
+                                                        aria-label={`Bus override for ${person.name}`}
+                                                        value={personBus}
+                                                        disabled={currentStatus !== 'verified'}
+                                                        onChange={(e) => {
+                                                            const nextBus = e.target.value;
+                                                            const nextStops = getBusStops(nextBus, picnicConfig);
+                                                            const keepStop = nextStops.includes(personStop) ? personStop : null;
+                                                            void handlePersonBusChange(idx, nextBus, keepStop);
+                                                        }}
+                                                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:opacity-50 max-w-full ${
+                                                            personBus
+                                                                ? isSelfPickup(personBus)
+                                                                    ? 'bg-stone-100 border-stone-300 text-stone-800'
+                                                                    : 'bg-sky-50 border-sky-200 text-sky-900'
+                                                                : 'bg-white border-stone-200 text-stone-500'
+                                                        }`}
+                                                    >
+                                                        <option value="">{entryDefaultLabel}</option>
+                                                        {configuredBuses.map((bus) => (
+                                                            <option key={bus.id} value={bus.name}>
+                                                                {bus.name}
+                                                            </option>
+                                                        ))}
+                                                    </select>
+
+                                                    {personBus && personStops.length > 0 && (
+                                                        <select
+                                                            aria-label={`Boarding stop override for ${person.name}`}
+                                                            value={personStop}
+                                                            disabled={currentStatus !== 'verified'}
+                                                            onChange={(e) =>
+                                                                void handlePersonBusChange(idx, personBus, e.target.value || null)
+                                                            }
+                                                            className={`px-2.5 py-1 rounded-lg border text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:opacity-50 ${
+                                                                personStop
+                                                                    ? 'bg-white border-stone-200 text-stone-800'
+                                                                    : 'bg-amber-50/70 border-amber-200 text-amber-800'
+                                                            }`}
+                                                        >
+                                                            <option value="">Select stop…</option>
+                                                            {personStops.map((stop) => (
+                                                                <option key={stop} value={stop}>
+                                                                    {stop}
+                                                                </option>
+                                                            ))}
+                                                            {personStop && !personStops.includes(personStop) && (
+                                                                <option value={personStop}>{personStop}</option>
+                                                            )}
+                                                        </select>
+                                                    )}
+                                                </div>
+                                            )}
                                         </div>
                                     );
                                 })}

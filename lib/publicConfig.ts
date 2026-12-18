@@ -24,6 +24,12 @@ export interface PickupPointOption {
     isFull?: boolean; // Optional: set true for a specific point to close only that individual pickup point
 }
 
+export interface BusConfig {
+    id: string;      // URL-friendly slug, e.g. 'yeshvantpur', 'hegde-nagar', 'akshay-nagar'
+    name: string;    // Display name, e.g. 'Yeshvantpur', 'Hegde Nagar', 'Akshay Nagar'
+    stops: string[]; // Ordered boarding stops for this bus
+}
+
 export interface NoticeConfig {
     badge: string;
     title: string;
@@ -50,6 +56,7 @@ export interface PicnicConfig {
     requireResidentialArea?: boolean;
     pickupPointNote?: string;
     pickupPoints: PickupPointOption[];
+    buses?: BusConfig[];
 }
 
 const DEFAULT_CLOSED_NOTICE: NoticeConfig = {
@@ -169,6 +176,40 @@ export const PICNICS: Record<string, PicnicConfig> = {
             {id: 'yeshvantpur-iskcon', name: 'Yeshvantpur (ISKCON)', isFull: false},
             {id: 'self', name: 'Self', isFull: false},
         ],
+        buses: [
+            {
+                id: 'yeshvantpur',
+                name: 'Yeshvantpur',
+                stops: [
+                    'ISKCON Temple',
+                    'Lulu Mall',
+                    'Freedom Park',
+                    'Passport Office',
+                    'Silk Board',
+                    'Chandapur',
+                ],
+            },
+            {
+                id: 'hegde-nagar',
+                name: 'Hegde Nagar',
+                stops: ['Hegde Nagar', 'Kothanur'],
+            },
+            {
+                id: 'akshay-nagar',
+                name: 'Akshay Nagar',
+                stops: [
+                    'Akshay Nagar',
+                    'Rammoorthy Nagar',
+                    'Marathalli',
+                    'Mahadevpura'
+                ],
+            },
+            {
+                id: 'self',
+                name: 'Self',
+                stops: [],
+            },
+        ],
     },
 };
 
@@ -277,4 +318,49 @@ export function getChildShortLabel(
     const exactMatch = config.ageGroups.find(g => g.value === ageGroup);
     if (exactMatch) return exactMatch.shortLabel;
     return config.ageGroups.find(g => g.isChild)?.shortLabel || 'Child';
+}
+
+/**
+ * Returns the bus config matching a bus name or id for a given picnic, if configured.
+ */
+export function getBusConfig(
+    busNameOrId?: string | null,
+    config: PicnicConfig = publicConfig
+): BusConfig | undefined {
+    const clean = (busNameOrId || '').trim().toLowerCase();
+    if (!clean || !config.buses?.length) return undefined;
+    return config.buses.find(
+        b => b.id.toLowerCase() === clean || b.name.toLowerCase() === clean
+    );
+}
+
+/**
+ * Returns the ordered boarding stops for a given bus name or id.
+ */
+export function getBusStops(
+    busNameOrId?: string | null,
+    config: PicnicConfig = publicConfig
+): string[] {
+    return getBusConfig(busNameOrId, config)?.stops || [];
+}
+
+/**
+ * Resolves the effective bus and boarding stop for an individual attendee,
+ * preferring per-attendee override if set and falling back to the registration-level assignment.
+ */
+export function getEffectiveBusAssignment(
+    person: { assigned_bus?: string | null; boarding_stop?: string | null } | null | undefined,
+    submission: { assigned_bus?: string | null; boarding_stop?: string | null }
+): { bus: string | null; stop: string | null; isOverride: boolean } {
+    const personBus = (person?.assigned_bus || '').trim();
+    if (personBus) {
+        const personStop = isSelfPickup(personBus) ? null : ((person?.boarding_stop || '').trim() || null);
+        return {bus: personBus, stop: personStop, isOverride: true};
+    }
+    const subBus = (submission.assigned_bus || '').trim();
+    if (subBus) {
+        const subStop = isSelfPickup(subBus) ? null : ((submission.boarding_stop || '').trim() || null);
+        return {bus: subBus, stop: subStop, isOverride: false};
+    }
+    return {bus: null, stop: null, isOverride: false};
 }

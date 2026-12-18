@@ -1,4 +1,4 @@
-import {AgeGroupValue, publicConfig} from './publicConfig';
+import {AgeGroupValue, getBusConfig, getEffectiveBusAssignment, isSelfPickup, publicConfig} from './publicConfig';
 
 export interface RawMahatma {
     name: string;
@@ -6,6 +6,8 @@ export interface RawMahatma {
     ageGroup?: AgeGroupValue | string;
     gender?: string;
     cancelled?: boolean;
+    assigned_bus?: string | null;
+    boarding_stop?: string | null;
     attended?: boolean;
     attended_at?: string | null;
 }
@@ -17,6 +19,8 @@ export interface SubmissionRecord {
     people: RawMahatma[];
     amount: number;
     pickup_point?: string;
+    assigned_bus?: string | null;
+    boarding_stop?: string | null;
     screenshot_url: string;
     status: string;
 }
@@ -34,6 +38,8 @@ export interface CoordinatorMahatma {
     pickupPointName: string;
     pickupPointSlug: string;
     originalPickupPoint?: string;
+    assignedBus?: string | null;
+    boardingStop?: string | null;
     attended: boolean;
     attendedAt?: string | null;
     registrationStatus: string;
@@ -44,6 +50,8 @@ export interface PickupPointStat {
     id: string;
     name: string;
     isFull?: boolean;
+    stops?: string[];
+    stopCounts?: Record<string, number>;
     totalRegistered: number;
     totalAttended: number;
     totalMobiles: number;
@@ -51,13 +59,17 @@ export interface PickupPointStat {
 }
 
 /**
- * Normalizes a pickup point name into a clean URL-friendly slug.
+ * Normalizes a bus or pickup point name into a clean URL-friendly slug.
  */
 export function getPickupPointSlug(nameOrId: string): string {
     if (!nameOrId) return 'unknown';
     const clean = nameOrId.toLowerCase().trim();
 
-    // Check matching against defined config
+    // Check configured buses first
+    const matchedBus = getBusConfig(clean, publicConfig);
+    if (matchedBus) return matchedBus.id;
+
+    // Check matching against defined pickup points
     const matched = publicConfig.pickupPoints.find(
         p => p.id === clean || p.name.toLowerCase() === clean || clean.includes(p.id) || p.name.toLowerCase().includes(clean)
     );
@@ -70,11 +82,14 @@ export function getPickupPointSlug(nameOrId: string): string {
 }
 
 /**
- * Normalizes a pickup point slug/id back into its proper display name.
+ * Normalizes a bus or pickup point slug/id back into its proper display name.
  */
 export function getPickupPointName(slugOrName: string): string {
-    if (!slugOrName) return 'Unknown Pickup Point';
+    if (!slugOrName) return 'Unknown Bus';
     const clean = slugOrName.toLowerCase().trim();
+
+    const matchedBus = getBusConfig(clean, publicConfig);
+    if (matchedBus) return matchedBus.name;
 
     const matched = publicConfig.pickupPoints.find(
         p => p.id === clean || p.name.toLowerCase() === clean
@@ -140,31 +155,71 @@ export async function saveAttendanceToSupabase(
 }
 
 /**
- * Transforms raw submissions array into grouped pickup point statistics & mahatma lists.
- * Excludes 'self' pickup points when requesting bus statistics if specified.
+ * Counts verified active non-Self attendees who have not yet been assigned to a bus or Self.
+ */
+export function countUnassignedBusAttendees(submissions: SubmissionRecord[]): number {
+    if (!publicConfig.buses?.length) return 0;
+
+    let count = 0;
+    for (const sub of submissions) {
+        if (sub.status !== 'verified') continue;
+        if (isSelfPickup(sub.pickup_point)) continue;
+        for (const person of sub.people || []) {
+            if (person.cancelled) continue;
+            const effective = getEffectiveBusAssignment(person, sub);
+            if (!effective.bus) {
+                count++;
+            }
+        }
+    }
+    return count;
+}
+
+/**
+ * Transforms raw submissions array into grouped bus / pickup point statistics & mahatma lists.
+ * When buses are configured on the active picnic, groups strictly by admin-assigned bus.
+ * Otherwise falls back to registrant pickup points.
  */
 export function processPickupPointStats(
     submissions: SubmissionRecord[],
     excludeSelf: boolean = true
 ): Record<string, PickupPointStat> {
     const statsMap: Record<string, PickupPointStat> = {};
+    const configuredBuses = publicConfig.buses || [];
+    const useAssignedBuses = configuredBuses.length > 0;
 
-    // 1. Initialize with predefined pickup points from config
-    publicConfig.pickupPoints.forEach(point => {
-        if (excludeSelf && point.id === 'self') return;
+    // 1. Initialize with configured buses (or predefined pickup points for picnics without buses)
+    if (useAssignedBuses) {
+        configuredBuses.forEach(bus => {
+            if (excludeSelf && (isSelfPickup(bus.id) || isSelfPickup(bus.name))) return;
+            statsMap[bus.id] = {
+                id: bus.id,
+                name: bus.name,
+                stops: bus.stops,
+                stopCounts: {},
+                totalRegistered: 0,
+                totalAttended: 0,
+                totalMobiles: 0,
+                mahatmas: [],
+            };
+        });
+    } else {
+        publicConfig.pickupPoints.forEach(point => {
+            if (excludeSelf && point.id === 'self') return;
 
-        statsMap[point.id] = {
-            id: point.id,
-            name: point.name,
-            isFull: point.isFull,
-            totalRegistered: 0,
-            totalAttended: 0,
-            totalMobiles: 0,
-            mahatmas: [],
-        };
-    });
+            statsMap[point.id] = {
+                id: point.id,
+                name: point.name,
+                isFull: point.isFull,
+                totalRegistered: 0,
+                totalAttended: 0,
+                totalMobiles: 0,
+                mahatmas: [],
+            };
+        });
+    }
 
-    // 2. Process all submissions and flatten people into mahatma cards
+    // 2. Process all submissions and flatten active people into mahatma cards
     submissions.forEach(sub => {
         // Keep ONLY verified registrations & ignore all rest (pending, rejected, etc.)
         if (sub.status !== 'verified') {
@@ -176,24 +231,6 @@ export function processPickupPointStats(
             return;
         }
 
-        const rawPointName = sub.pickup_point || 'Self';
-        const slug = getPickupPointSlug(rawPointName);
-
-        if (excludeSelf && (slug === 'self' || rawPointName.toLowerCase() === 'self')) {
-            return;
-        }
-
-        if (!statsMap[slug]) {
-            statsMap[slug] = {
-                id: slug,
-                name: getPickupPointName(rawPointName),
-                totalRegistered: 0,
-                totalAttended: 0,
-                totalMobiles: 0,
-                mahatmas: [],
-            };
-        }
-
         const primaryPerson = sub.people && sub.people[0];
         const primaryMobile = primaryPerson?.mobile || '';
         const primaryName = primaryPerson?.name || 'Primary Attendee';
@@ -201,6 +238,47 @@ export function processPickupPointStats(
         if (Array.isArray(sub.people)) {
             sub.people.forEach((person, idx) => {
                 if (person.cancelled) return;
+
+                let slug: string;
+                let groupName: string;
+                let effectiveBus: string | null = null;
+                let effectiveStop: string | null = null;
+
+                if (useAssignedBuses) {
+                    const effective = getEffectiveBusAssignment(person, sub);
+                    if (!effective.bus) {
+                        return;
+                    }
+                    if (excludeSelf && isSelfPickup(effective.bus)) {
+                        return;
+                    }
+                    const matchedBus = getBusConfig(effective.bus, publicConfig);
+                    slug = matchedBus ? matchedBus.id : getPickupPointSlug(effective.bus);
+                    groupName = matchedBus ? matchedBus.name : effective.bus;
+                    effectiveBus = groupName;
+                    effectiveStop = effective.stop;
+                } else {
+                    const rawPointName = sub.pickup_point || 'Self';
+                    slug = getPickupPointSlug(rawPointName);
+
+                    if (excludeSelf && (slug === 'self' || rawPointName.toLowerCase() === 'self')) {
+                        return;
+                    }
+                    groupName = getPickupPointName(rawPointName);
+                }
+
+                if (!statsMap[slug]) {
+                    statsMap[slug] = {
+                        id: slug,
+                        name: groupName,
+                        stopCounts: useAssignedBuses ? {} : undefined,
+                        totalRegistered: 0,
+                        totalAttended: 0,
+                        totalMobiles: 0,
+                        mahatmas: [],
+                    };
+                }
+
                 const isAttended = Boolean(person.attended);
                 const hasMobile = Boolean(person.mobile && person.mobile.trim());
 
@@ -216,7 +294,9 @@ export function processPickupPointStats(
                     gender: person.gender,
                     pickupPointName: statsMap[slug].name,
                     pickupPointSlug: slug,
-                    originalPickupPoint: rawPointName,
+                    originalPickupPoint: sub.pickup_point || 'Self',
+                    assignedBus: effectiveBus,
+                    boardingStop: effectiveStop,
                     attended: isAttended,
                     attendedAt: person.attended_at,
                     registrationStatus: sub.status,
@@ -227,6 +307,10 @@ export function processPickupPointStats(
                 statsMap[slug].totalRegistered += 1;
                 if (isAttended) statsMap[slug].totalAttended += 1;
                 if (hasMobile || primaryMobile) statsMap[slug].totalMobiles += 1;
+                if (statsMap[slug].stopCounts) {
+                    const stopKey = effectiveStop || '__unset__';
+                    statsMap[slug].stopCounts![stopKey] = (statsMap[slug].stopCounts![stopKey] || 0) + 1;
+                }
             });
         }
     });

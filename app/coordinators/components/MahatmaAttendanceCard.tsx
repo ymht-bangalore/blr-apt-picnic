@@ -95,6 +95,13 @@ export default function MahatmaAttendanceCard({
                                 {mahatma.name}
                             </h4>
 
+                            {mahatma.boardingStop && (
+                                <span
+                                    className="px-2 py-0.5 rounded-md bg-sky-50 text-sky-800 border border-sky-200/80 text-[11px] font-bold">
+                                    📍 {mahatma.boardingStop}
+                                </span>
+                            )}
+
                             {childBadgeLabel && (
                                 <span
                                     className="px-2 py-0.5 rounded-md bg-purple-100 text-purple-900 text-[11px] font-extrabold uppercase tracking-wider">

@@ -20,6 +20,7 @@ import {
     People24Regular,
     Search20Regular,
     ShieldCheckmark20Regular,
+    VehicleBus20Regular,
     Warning16Filled,
 } from '@fluentui/react-icons';
 import SummaryLogin from './components/SummaryLogin';
@@ -27,8 +28,11 @@ import {
     ACTIVE_PICNIC_ID,
     getAgeGroupLabel,
     getAttendeeFare,
+    getBusConfig,
+    getEffectiveBusAssignment,
     getPicnicConfig,
     isChildAgeGroup,
+    isSelfPickup,
 } from '@/lib/publicConfig';
 import {normalizeResidentialArea} from '@/lib/textUtils';
 
@@ -37,6 +41,8 @@ interface SummaryPerson {
     ageGroup?: string;
     gender?: string;
     cancelled?: boolean;
+    assigned_bus?: string | null;
+    boarding_stop?: string | null;
 }
 
 interface SummarySubmission {
@@ -47,11 +53,13 @@ interface SummarySubmission {
     amount: number;
     pickup_point?: string;
     residential_area?: string | null;
+    assigned_bus?: string | null;
+    boarding_stop?: string | null;
     status: string;
 }
 
 type AttendeeStatusFilter = 'all' | 'verified' | 'pending';
-type SortColumn = 'name' | 'category' | 'gender' | 'pickupPoint' | 'residentialArea' | 'status';
+type SortColumn = 'name' | 'category' | 'gender' | 'pickupPoint' | 'assignedBus' | 'residentialArea' | 'status';
 type SortDirection = 'asc' | 'desc';
 
 function classifyGender(gender?: string): 'male' | 'female' | 'unknown' {
@@ -435,6 +443,46 @@ export default function ReadOnlySummaryPage() {
         return rows;
     }, [submissions]);
 
+    // 4b. Bus & Boarding Stop Breakdown (when buses are configured)
+    const busBreakdown = useMemo(() => {
+        const allOptions = picnicConfig.buses || [];
+        const busRoutes = allOptions.filter(b => !isSelfPickup(b.id) && !isSelfPickup(b.name));
+        if (busRoutes.length === 0) return null;
+
+        const busTotals: Record<string, {count: number; stops: Record<string, number>; noStop: number}> = {};
+        for (const bus of busRoutes) {
+            busTotals[bus.name] = {count: 0, stops: {}, noStop: 0};
+        }
+
+        let selfAssigned = 0;
+        let unassigned = 0;
+
+        for (const sub of submissions) {
+            if (sub.status !== 'verified') continue;
+            for (const person of sub.people || []) {
+                if (person.cancelled) continue;
+                const effective = getEffectiveBusAssignment(person, sub);
+                const busCfg = getBusConfig(effective.bus, picnicConfig);
+                if (busCfg && (isSelfPickup(busCfg.id) || isSelfPickup(busCfg.name))) {
+                    selfAssigned++;
+                } else if (busCfg && busTotals[busCfg.name]) {
+                    const bucket = busTotals[busCfg.name];
+                    bucket.count++;
+                    if (effective.stop) {
+                        bucket.stops[effective.stop] = (bucket.stops[effective.stop] || 0) + 1;
+                    } else {
+                        bucket.noStop++;
+                    }
+                } else {
+                    unassigned++;
+                }
+            }
+        }
+
+        const totalBusAssigned = Object.values(busTotals).reduce((sum, b) => sum + b.count, 0);
+        return {buses: busRoutes, busTotals, totalBusAssigned, selfAssigned, unassigned};
+    }, [submissions, picnicConfig]);
+
     // 5. Flat list of active (approved & pending) attendees for directory
     const activeAttendees = useMemo(() => {
         const list: Array<{
@@ -444,6 +492,8 @@ export default function ReadOnlySummaryPage() {
             isChild: boolean;
             ageLabel: string;
             pickupPoint: string;
+            assignedBus: string;
+            boardingStop: string;
             residentialArea: string;
             status: 'verified' | 'pending';
         }> = [];
@@ -456,6 +506,7 @@ export default function ReadOnlySummaryPage() {
 
             (sub.people || []).forEach((person, idx) => {
                 if (person.cancelled) return;
+                const effective = getEffectiveBusAssignment(person, sub);
                 list.push({
                     key: `${sub.id}-${idx}`,
                     name: person.name || 'Unnamed Attendee',
@@ -463,6 +514,8 @@ export default function ReadOnlySummaryPage() {
                     isChild: isChildAgeGroup(person.ageGroup),
                     ageLabel: getAgeGroupLabel(person.ageGroup, picnicConfig),
                     pickupPoint,
+                    assignedBus: effective.bus || '',
+                    boardingStop: effective.stop || '',
                     residentialArea,
                     status: subStatus,
                 });
@@ -483,6 +536,8 @@ export default function ReadOnlySummaryPage() {
             return (
                 att.name.toLowerCase().includes(q) ||
                 att.pickupPoint.toLowerCase().includes(q) ||
+                att.assignedBus.toLowerCase().includes(q) ||
+                att.boardingStop.toLowerCase().includes(q) ||
                 att.residentialArea.toLowerCase().includes(q)
             );
         });
@@ -508,6 +563,15 @@ export default function ReadOnlySummaryPage() {
                 case 'pickupPoint':
                     cmp = a.pickupPoint.localeCompare(b.pickupPoint, undefined, {sensitivity: 'base'});
                     break;
+                case 'assignedBus': {
+                    const aVal = a.assignedBus ? `${a.assignedBus} ${a.boardingStop}`.trim() : '';
+                    const bVal = b.assignedBus ? `${b.assignedBus} ${b.boardingStop}`.trim() : '';
+                    if (!aVal && !bVal) cmp = 0;
+                    else if (!aVal) cmp = 1;
+                    else if (!bVal) cmp = -1;
+                    else cmp = aVal.localeCompare(bVal, undefined, {sensitivity: 'base'});
+                    break;
+                }
                 case 'residentialArea':
                     if (!a.residentialArea && !b.residentialArea) cmp = 0;
                     else if (!a.residentialArea) cmp = 1;
@@ -697,6 +761,83 @@ export default function ReadOnlySummaryPage() {
                         </div>
                     </div>
                 </section>
+
+                {/* 1b. Bus & Boarding Stop Breakdown (when buses are configured) */}
+                {busBreakdown && (
+                    <section
+                        aria-label="Bus and boarding stop breakdown"
+                        className="bg-white rounded-2xl border border-stone-200/80 p-5 shadow-2xs"
+                    >
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-stone-100">
+                            <div className="flex items-center gap-2">
+                                <VehicleBus20Regular className="w-5 h-5 text-primary shrink-0"/>
+                                <h2 className="text-sm font-extrabold text-stone-900 tracking-tight">
+                                    Bus &amp; Boarding Stop Count
+                                </h2>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/70">
+                                    On Buses: {busBreakdown.totalBusAssigned}
+                                </span>
+                                {busBreakdown.selfAssigned > 0 && (
+                                    <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-stone-100 text-stone-700 border border-stone-200/80">
+                                        Self: {busBreakdown.selfAssigned}
+                                    </span>
+                                )}
+                                {busBreakdown.unassigned > 0 && (
+                                    <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200/70">
+                                        Unassigned: {busBreakdown.unassigned}
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+
+                        <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-3">
+                            {busBreakdown.buses.map((bus) => {
+                                const stat = busBreakdown.busTotals[bus.name];
+                                const extraStops = Object.keys(stat.stops).filter(s => !bus.stops.includes(s));
+                                const orderedStops = [...bus.stops, ...extraStops];
+
+                                return (
+                                    <div
+                                        key={bus.id}
+                                        className="rounded-xl border border-stone-200/70 bg-stone-50/40 p-3.5"
+                                    >
+                                        <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-stone-200/70">
+                                            <span className="text-xs font-extrabold text-stone-900">{bus.name}</span>
+                                            <span className="text-xs font-black font-mono text-primary bg-primary-light border border-primary/15 px-2 py-0.5 rounded-md tabular-nums">
+                                                {stat.count}
+                                            </span>
+                                        </div>
+                                        <div className="space-y-1">
+                                            {orderedStops.map((stop) => {
+                                                const count = stat.stops[stop] || 0;
+                                                return (
+                                                    <div key={stop} className="flex items-center justify-between text-xs gap-2">
+                                                        <span className={count > 0 ? 'font-semibold text-stone-700' : 'text-stone-400'}>
+                                                            {stop}
+                                                        </span>
+                                                        <span className={`font-mono tabular-nums ${count > 0 ? 'font-bold text-stone-900' : 'text-stone-300'}`}>
+                                                            {count}
+                                                        </span>
+                                                    </div>
+                                                );
+                                            })}
+                                            {stat.noStop > 0 && (
+                                                <div className="flex items-center justify-between text-xs gap-2 pt-1 border-t border-stone-200/60">
+                                                    <span className="italic text-amber-700 font-semibold">Stop not set</span>
+                                                    <span className="font-mono font-bold text-amber-700 tabular-nums">
+                                                        {stat.noStop}
+                                                    </span>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </section>
+                )}
 
                 {/* 2. Breakdown Tables (Pickup Point, Gender, Kids & Adults, Residential Area) */}
                 <section aria-label="Attendee breakdowns" className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -967,7 +1108,7 @@ export default function ReadOnlySummaryPage() {
                                     type="text"
                                     value={searchQuery}
                                     onChange={(e) => setSearchQuery(e.target.value)}
-                                    placeholder="Search name, pickup, area..."
+                                    placeholder={busBreakdown ? 'Search name, bus, stop, pickup, area...' : 'Search name, pickup, area...'}
                                     className="w-full pl-9 pr-8 py-2 bg-stone-50 border border-stone-200 rounded-xl text-xs font-medium text-stone-800 placeholder-stone-400 focus:bg-white focus:border-primary focus:outline-none"
                                 />
                                 {searchQuery && (
@@ -1086,6 +1227,21 @@ export default function ReadOnlySummaryPage() {
                                             {renderSortIcon('pickupPoint')}
                                         </button>
                                     </th>
+                                    {busBreakdown && (
+                                        <th
+                                            aria-sort={sortColumn === 'assignedBus' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
+                                            className="py-3 px-3 text-[11px] font-bold uppercase tracking-wider text-stone-500 bg-stone-50"
+                                        >
+                                            <button
+                                                type="button"
+                                                onClick={() => handleColumnSort('assignedBus')}
+                                                className="group inline-flex items-center gap-1 hover:text-stone-900 transition-colors cursor-pointer uppercase tracking-wider"
+                                            >
+                                                Bus &amp; Stop
+                                                {renderSortIcon('assignedBus')}
+                                            </button>
+                                        </th>
+                                    )}
                                     <th
                                         aria-sort={sortColumn === 'residentialArea' ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}
                                         className="py-3 px-3 text-[11px] font-bold uppercase tracking-wider text-stone-500 bg-stone-50"
@@ -1150,6 +1306,28 @@ export default function ReadOnlySummaryPage() {
                                         <td className="py-3 px-3 text-xs font-semibold text-stone-700 whitespace-nowrap">
                                             {att.pickupPoint}
                                         </td>
+                                        {busBreakdown && (
+                                            <td className="py-3 px-3 text-xs whitespace-nowrap">
+                                                {att.assignedBus ? (
+                                                    isSelfPickup(att.assignedBus) ? (
+                                                        <span className="inline-flex px-2 py-0.5 rounded-md bg-stone-100 text-stone-700 border border-stone-200/80 text-[11px] font-bold">
+                                                            Self
+                                                        </span>
+                                                    ) : (
+                                                        <div className="flex flex-col">
+                                                            <span className="font-bold text-sky-800">{att.assignedBus}</span>
+                                                            {att.boardingStop && (
+                                                                <span className="text-[11px] text-stone-500 font-medium">
+                                                                    {att.boardingStop}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    )
+                                                ) : (
+                                                    <span className="text-stone-300 font-mono">—</span>
+                                                )}
+                                            </td>
+                                        )}
                                         <td className="py-3 px-3 text-xs font-medium text-stone-600">
                                             {att.residentialArea || (
                                                 <span className="text-stone-300">—</span>

@@ -1,10 +1,12 @@
-import {AgeGroupValue, getAgeGroupLabel, getAttendeeFare, getPicnicConfig} from './publicConfig';
+import {AgeGroupValue, getAgeGroupLabel, getAttendeeFare, getEffectiveBusAssignment, getPicnicConfig, isSelfPickup} from './publicConfig';
 
 interface Mahatma {
     name: string;
     mobile: string;
     ageGroup?: AgeGroupValue | string;
     cancelled?: boolean;
+    assigned_bus?: string | null;
+    boarding_stop?: string | null;
 }
 
 interface Submission {
@@ -15,6 +17,8 @@ interface Submission {
     amount: number;
     pickup_point?: string;
     residential_area?: string | null;
+    assigned_bus?: string | null;
+    boarding_stop?: string | null;
     status: string;
 }
 
@@ -56,9 +60,18 @@ export const printReceipt = (sub: Submission) => {
         const ageGroupText = getAgeGroupLabel(person.ageGroup, picnicConfig);
         const price = getAttendeeFare(person.ageGroup, sub.pickup_point, picnicConfig);
         const isCancelled = Boolean(person.cancelled);
+        const effectiveBus = getEffectiveBusAssignment(person, sub);
+        const overrideTransportHtml =
+            effectiveBus.isOverride && effectiveBus.bus
+                ? `<div style="margin-top: 3px; font-size: 11px; font-weight: 600; color: #574e46;">${
+                    isSelfPickup(effectiveBus.bus)
+                        ? '🚗 Self'
+                        : `🚌 ${escapeHtml(effectiveBus.bus)}${effectiveBus.stop ? ` · ${escapeHtml(effectiveBus.stop)}` : ''}`
+                }</div>`
+                : '';
         const nameHtml = isCancelled
-            ? `<span style="text-decoration: line-through; color: #8c827a;">${idx + 1}. ${escapeHtml(person.name)}</span> <span style="display: inline-block; margin-left: 6px; padding: 2px 6px; border-radius: 6px; font-size: 10px; font-weight: 800; text-transform: uppercase; background-color: #fce8e6; color: #c5221f; border: 1px solid #fad2cf;">Cancelled</span>`
-            : `${idx + 1}. ${escapeHtml(person.name)}`;
+            ? `<span style="text-decoration: line-through; color: #8c827a;">${idx + 1}. ${escapeHtml(person.name)}</span> <span style="display: inline-block; margin-left: 6px; padding: 2px 6px; border-radius: 6px; font-size: 10px; font-weight: 800; text-transform: uppercase; background-color: #fce8e6; color: #c5221f; border: 1px solid #fad2cf;">Cancelled</span>${overrideTransportHtml}`
+            : `${idx + 1}. ${escapeHtml(person.name)}${overrideTransportHtml}`;
 
         return `
             <tr style="border-bottom: 1px solid #f0ebe6;${isCancelled ? ' background-color: #fff8f7;' : ''}">
@@ -312,7 +325,13 @@ export const printReceipt = (sub: Submission) => {
                 <div class="details-box">
                     <h3 class="details-title">Event & Boarding Details</h3>
                     <div class="details-item"><strong>Date:</strong> ${picnicConfig.picnicDate}</div>
-                    <div class="details-item"><strong>Boarding Point:</strong> 📍 ${escapeHtml(sub.pickup_point || 'Self')}</div>
+                    ${sub.assigned_bus ? (
+                        isSelfPickup(sub.assigned_bus)
+                            ? `<div class="details-item"><strong>Assigned Travel Mode:</strong> 🚗 Self</div>`
+                            : `<div class="details-item"><strong>Assigned Bus:</strong> 🚌 ${escapeHtml(sub.assigned_bus)}</div>`
+                    ) : ''}
+                    ${sub.boarding_stop && !isSelfPickup(sub.assigned_bus) ? `<div class="details-item"><strong>Boarding Stop:</strong> 📍 ${escapeHtml(sub.boarding_stop)}</div>` : ''}
+                    <div class="details-item"><strong>${sub.assigned_bus ? 'Preferred Pickup Point' : 'Boarding Point'}:</strong> 📍 ${escapeHtml(sub.pickup_point || 'Self')}</div>
                     ${sub.residential_area ? `<div class="details-item"><strong>Residential Area:</strong> 🏠 ${escapeHtml(sub.residential_area)}</div>` : ''}
                     <div class="details-item" style="font-size: 12px; color: #8c827a; margin-top: 4px; border-top: 1px solid #fdf1ed; padding-top: 6px;">
                         <strong>Departure:</strong> ${picnicConfig.departureTime}

@@ -13,6 +13,8 @@ interface RawPerson {
     ageGroup?: string;
     gender?: string;
     cancelled?: boolean;
+    assigned_bus?: string | null;
+    boarding_stop?: string | null;
 }
 
 interface RawRegistration {
@@ -23,6 +25,8 @@ interface RawRegistration {
     amount?: number | null;
     pickup_point?: string | null;
     residential_area?: string | null;
+    assigned_bus?: string | null;
+    boarding_stop?: string | null;
     status?: string | null;
 }
 
@@ -36,22 +40,55 @@ export async function GET(request: Request) {
             return NextResponse.json({error: 'Supabase database is not configured.'}, {status: 500});
         }
 
+        const adminClient = supabaseAdmin;
         const {searchParams} = new URL(request.url);
         const requestedPicnicId = searchParams.get('picnicId')?.trim() || ACTIVE_PICNIC_ID;
 
-        let query = supabaseAdmin
-            .from('registrations')
-            .select('id, picnic_id, created_at, people, amount, pickup_point, residential_area, status')
-            .order('created_at', {ascending: false});
+        const fetchSubmissions = async (includeBusFields: boolean): Promise<{
+            data: RawRegistration[] | null;
+            error: {code?: string; message?: string} | null;
+        }> => {
+            if (includeBusFields) {
+                let query = adminClient
+                    .from('registrations')
+                    .select(
+                        'id, picnic_id, created_at, people, amount, pickup_point, residential_area, assigned_bus, boarding_stop, status'
+                    )
+                    .order('created_at', {ascending: false});
+                if (requestedPicnicId !== 'all') {
+                    query = query.eq('picnic_id', requestedPicnicId);
+                }
+                const res = await query;
+                return {data: (res.data as RawRegistration[] | null) ?? null, error: res.error};
+            }
 
-        if (requestedPicnicId !== 'all') {
-            query = query.eq('picnic_id', requestedPicnicId);
-        }
+            let query = adminClient
+                .from('registrations')
+                .select('id, picnic_id, created_at, people, amount, pickup_point, residential_area, status')
+                .order('created_at', {ascending: false});
+            if (requestedPicnicId !== 'all') {
+                query = query.eq('picnic_id', requestedPicnicId);
+            }
+            const res = await query;
+            return {data: (res.data as RawRegistration[] | null) ?? null, error: res.error};
+        };
 
-        const [submissionsResult, picnicIdsResult] = await Promise.all([
-            query,
-            supabaseAdmin.from('registrations').select('picnic_id'),
+        const [initialSubmissionsResult, picnicIdsResult] = await Promise.all([
+            fetchSubmissions(true),
+            adminClient.from('registrations').select('picnic_id'),
         ]);
+
+        let submissionsResult = initialSubmissionsResult;
+
+        // Graceful fallback if bus assignment migration hasn't been run yet
+        if (
+            submissionsResult.error &&
+            (submissionsResult.error.code === '42703' || submissionsResult.error.code === 'PGRST204') &&
+            (submissionsResult.error.message?.includes('assigned_bus') ||
+                submissionsResult.error.message?.includes('boarding_stop'))
+        ) {
+            submissionsResult = await fetchSubmissions(false);
+        }
 
         if (submissionsResult.error) {
             console.error('Summary fetch error:', submissionsResult.error);
@@ -79,14 +116,26 @@ export async function GET(request: Request) {
             amount: Number(row.amount) || 0,
             pickup_point: row.pickup_point || 'Self',
             residential_area: row.residential_area || null,
+            assigned_bus: row.assigned_bus || null,
+            boarding_stop: row.boarding_stop || null,
             status: row.status || 'pending',
             people: Array.isArray(row.people)
-                ? row.people.map((p) => ({
-                    name: typeof p?.name === 'string' ? p.name : '',
-                    ageGroup: typeof p?.ageGroup === 'string' ? p.ageGroup : '',
-                    gender: typeof p?.gender === 'string' ? p.gender : '',
-                    ...(p?.cancelled === true ? {cancelled: true} : {}),
-                }))
+                ? row.people.map((p) => {
+                    const personBus = typeof p?.assigned_bus === 'string' ? p.assigned_bus.trim() : '';
+                    const personStop = typeof p?.boarding_stop === 'string' ? p.boarding_stop.trim() : '';
+                    return {
+                        name: typeof p?.name === 'string' ? p.name : '',
+                        ageGroup: typeof p?.ageGroup === 'string' ? p.ageGroup : '',
+                        gender: typeof p?.gender === 'string' ? p.gender : '',
+                        ...(p?.cancelled === true ? {cancelled: true} : {}),
+                        ...(personBus
+                            ? {
+                                assigned_bus: personBus,
+                                ...(personStop ? {boarding_stop: personStop} : {}),
+                            }
+                            : {}),
+                    };
+                })
                 : [],
         }));
 

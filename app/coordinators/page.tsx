@@ -4,11 +4,13 @@ import React, {useState, useEffect, useTransition} from 'react';
 import CoordinatorHeader from './components/CoordinatorHeader';
 import PickupCard from './components/PickupCard';
 import {
+    countUnassignedBusAttendees,
     fetchCoordinatorSubmissions,
     processPickupPointStats,
     SubmissionRecord,
     PickupPointStat
 } from '@/lib/coordinatorDb';
+import {publicConfig} from '@/lib/publicConfig';
 import {
     Alert24Filled,
     Search24Regular
@@ -41,6 +43,9 @@ export default function CoordinatorHubPage() {
         loadData();
     }, []);
 
+    const hasConfiguredBuses = Boolean(publicConfig.buses?.length);
+    const unassignedBusAttendees = countUnassignedBusAttendees(submissions);
+
     // Compute overall metrics across all bus pickup points
     const pickupStatsList = Object.values(statsMap);
     const totalBusRegistered = pickupStatsList.reduce((acc, s) => acc + s.totalRegistered, 0);
@@ -52,7 +57,13 @@ export default function CoordinatorHubPage() {
         const q = searchQuery.toLowerCase().trim();
         return (
             stat.name.toLowerCase().includes(q) ||
-            stat.mahatmas.some(m => m.name.toLowerCase().includes(q) || m.mobile.includes(q))
+            (stat.stops || []).some(stop => stop.toLowerCase().includes(q)) ||
+            stat.mahatmas.some(
+                m =>
+                    m.name.toLowerCase().includes(q) ||
+                    m.mobile.includes(q) ||
+                    (m.boardingStop || '').toLowerCase().includes(q)
+            )
         );
     });
 
@@ -72,10 +83,12 @@ export default function CoordinatorHubPage() {
                     className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 pb-4 border-b border-stone-200">
                     <div>
                         <h2 className="text-2xl font-black text-stone-900 tracking-tight">
-                            Pickup Points (Bus Attendance)
+                            {hasConfiguredBuses ? 'Buses (Attendance)' : 'Pickup Points (Bus Attendance)'}
                         </h2>
                         <p className="text-sm text-stone-600 font-medium mt-0.5">
-                            Select a pickup location to view passenger manifest and mark attendance.
+                            {hasConfiguredBuses
+                                ? 'Select a bus to view assigned passengers by boarding stop and mark attendance.'
+                                : 'Select a pickup location to view passenger manifest and mark attendance.'}
                         </p>
                     </div>
 
@@ -87,7 +100,7 @@ export default function CoordinatorHubPage() {
                             type="text"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder="Search point or mahatma..."
+                            placeholder={hasConfiguredBuses ? 'Search bus, stop, or mahatma...' : 'Search point or mahatma...'}
                             className="w-full pl-10 pr-4 py-2 rounded-xl bg-white border border-stone-200 text-sm font-semibold placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-primary"
                         />
                     </div>
@@ -118,6 +131,16 @@ export default function CoordinatorHubPage() {
                                 Retry
                             </button>
                         </div>
+                    </div>
+                )}
+
+                {/* Unassigned Bus Passengers Notice */}
+                {!loading && !error && hasConfiguredBuses && unassignedBusAttendees > 0 && (
+                    <div className="mb-6 p-4 bg-amber-50 border border-amber-200 rounded-2xl text-amber-900 text-xs font-semibold flex items-center gap-2">
+                        <Alert24Filled className="w-4 h-4 text-amber-600 shrink-0"/>
+                        <span>
+                            <strong>{unassignedBusAttendees}</strong> verified bus passenger{unassignedBusAttendees === 1 ? '' : 's'} not yet assigned to a bus in the Admin dashboard.
+                        </span>
                     </div>
                 )}
 

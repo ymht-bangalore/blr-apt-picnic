@@ -17,12 +17,14 @@ import {
     ArrowSort20Regular,
     ArrowSortUp20Regular,
     ArrowSortDown20Regular,
-    Calendar20Regular
+    Calendar20Regular,
+    VehicleBus20Regular
 } from '@fluentui/react-icons';
 
 // Import subcomponents
 import AdminLogin from './components/AdminLogin';
 import AdminStats from './components/AdminStats';
+import BusAssignmentStats from './components/BusAssignmentStats';
 import PickupPointStats from './components/PickupPointStats';
 import ResidentialAreaStats from './components/ResidentialAreaStats';
 import AgeStats from './components/AgeStats';
@@ -30,7 +32,7 @@ import GenderStats from './components/GenderStats';
 import SubmissionDetailsModal from './components/SubmissionDetailsModal';
 import ScreenshotModal from './components/ScreenshotModal';
 import {printReceipt} from '@/lib/receipt';
-import {ACTIVE_PICNIC_ID, AgeGroupValue, PICNIC_LIST, formatPicnicLabel, getAgeGroupLabel, getPicnicConfig} from '@/lib/publicConfig';
+import {ACTIVE_PICNIC_ID, AgeGroupValue, PICNIC_LIST, formatPicnicLabel, getAgeGroupLabel, getBusStops, getEffectiveBusAssignment, getPicnicConfig} from '@/lib/publicConfig';
 
 interface Mahatma {
     name: string;
@@ -38,6 +40,8 @@ interface Mahatma {
     ageGroup?: AgeGroupValue | string;
     gender?: string;
     cancelled?: boolean;
+    assigned_bus?: string | null;
+    boarding_stop?: string | null;
 }
 
 interface Submission {
@@ -48,6 +52,8 @@ interface Submission {
     amount: number;
     pickup_point?: string;
     residential_area?: string | null;
+    assigned_bus?: string | null;
+    boarding_stop?: string | null;
     screenshot_url: string;
     status: string;
 }
@@ -67,6 +73,12 @@ export default function AdminDashboardPage() {
     // Search and Filter state
     const [searchQuery, setSearchQuery] = useState('');
     const [statusFilter, setStatusFilter] = useState('all');
+    const [busFilter, setBusFilter] = useState('all');
+    const [savingBusIds, setSavingBusIds] = useState<Record<string, boolean>>({});
+
+    const selectedPicnicConfig = getPicnicConfig(selectedPicnicId);
+    const configuredBuses = selectedPicnicConfig.buses || [];
+    const hasConfiguredBuses = configuredBuses.length > 0;
 
     // Sorting state
     const [sortField, setSortField] = useState<'date' | 'name'>('date');
@@ -145,6 +157,7 @@ export default function AdminDashboardPage() {
     const handlePicnicChange = (nextPicnicId: string) => {
         setSelectedPicnicId(nextPicnicId);
         setSelectedSubmission(null);
+        setBusFilter('all');
         setSubmissions([]);
         if (password) {
             loadData(password, nextPicnicId);
@@ -230,6 +243,69 @@ export default function AdminDashboardPage() {
         );
     };
 
+    // Bus & boarding stop assignment updates
+    const handleUpdateBusAssignment = async (
+        id: string,
+        assignedBus: string | null,
+        boardingStop: string | null
+    ) => {
+        if (!password) return;
+
+        const cleanBus = assignedBus?.trim() || null;
+        const cleanStop = cleanBus ? (boardingStop?.trim() || null) : null;
+
+        setSavingBusIds(prev => ({...prev, [id]: true}));
+        setError('');
+
+        try {
+            const response = await fetch('/api/admin/submissions', {
+                method: 'PATCH',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-admin-password': password,
+                },
+                body: JSON.stringify({
+                    id,
+                    assigned_bus: cleanBus,
+                    boarding_stop: cleanStop,
+                }),
+            });
+
+            if (!response.ok) {
+                const data = await response.json().catch(() => ({}));
+                throw new Error(data.error || 'Failed to update bus assignment on server');
+            }
+
+            const result = await response.json();
+            const savedRow = result?.data?.[0];
+            const finalBus = savedRow ? (savedRow.assigned_bus ?? null) : cleanBus;
+            const finalStop = savedRow ? (savedRow.boarding_stop ?? null) : cleanStop;
+
+            setSubmissions(prev =>
+                prev.map(item =>
+                    item.id === id
+                        ? {...item, assigned_bus: finalBus, boarding_stop: finalStop}
+                        : item
+                )
+            );
+            setSelectedSubmission(prev =>
+                prev && prev.id === id
+                    ? {...prev, assigned_bus: finalBus, boarding_stop: finalStop}
+                    : prev
+            );
+        } catch (err: unknown) {
+            const message = err instanceof Error ? err.message : 'Failed to update bus assignment.';
+            setError(message);
+            throw err;
+        } finally {
+            setSavingBusIds(prev => {
+                const next = {...prev};
+                delete next[id];
+                return next;
+            });
+        }
+    };
+
     const getStatusIcon = (status: string) => {
         switch (status) {
             case 'verified':
@@ -257,7 +333,7 @@ export default function AdminDashboardPage() {
 
         // 1. Compile CSV rows with all attendees
         const rows: string[][] = [
-            ['S.No', 'Picnic', 'Attendee Name', 'Gender', 'Attendee Age Group', 'Attendee Mobile', 'Pickup Point', 'Residential Area', 'Primary Contact Name', 'Primary Contact Mobile', 'Fare Paid (₹)', 'Verification Status', 'Submission Date']
+            ['S.No', 'Picnic', 'Attendee Name', 'Gender', 'Attendee Age Group', 'Attendee Mobile', 'Pickup Point', 'Assigned Bus', 'Boarding Stop', 'Residential Area', 'Primary Contact Name', 'Primary Contact Mobile', 'Fare Paid (₹)', 'Verification Status', 'Submission Date']
         ];
 
         let counter = 1;
@@ -279,6 +355,7 @@ export default function AdminDashboardPage() {
             sub.people.forEach(person => {
                 const ageGroupText = getAgeGroupLabel(person.ageGroup, subPicnicConfig);
                 const attendeeStatus = person.cancelled ? 'CANCELLED' : status;
+                const effectiveBus = getEffectiveBusAssignment(person, sub);
 
                 rows.push([
                     counter.toString(),
@@ -288,6 +365,8 @@ export default function AdminDashboardPage() {
                     ageGroupText,
                     person.mobile || '',
                     pickupPoint,
+                    effectiveBus.bus || '',
+                    effectiveBus.stop || '',
                     residentialArea,
                     primaryContact,
                     primaryMobile,
@@ -329,15 +408,35 @@ export default function AdminDashboardPage() {
                 p.name.toLowerCase().includes(searchQuery.toLowerCase()) || (p.mobile || '').includes(searchQuery)
             ) || false;
             const areaMatch = (sub.residential_area || '').toLowerCase().includes(searchQuery.toLowerCase());
+            const busMatch =
+                (sub.assigned_bus || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+                (sub.boarding_stop || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+                (sub.people || []).some(
+                    p =>
+                        (p.assigned_bus || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+                        (p.boarding_stop || '').toLowerCase().includes(searchQuery.toLowerCase())
+                );
 
-            const matchesSearch = nameMatch || phoneMatch || anyAttendeeMatch || areaMatch;
+            const matchesSearch = nameMatch || phoneMatch || anyAttendeeMatch || areaMatch || busMatch;
             const matchesStatus =
                 statusFilter === 'all' ||
                 (statusFilter === 'has_cancelled'
                     ? Boolean(sub.people?.some(p => p.cancelled))
                     : sub.status === statusFilter);
+            const matchesBus =
+                !hasConfiguredBuses ||
+                busFilter === 'all' ||
+                (busFilter === 'unassigned'
+                    ? (sub.people?.length
+                        ? sub.people.some(p => !getEffectiveBusAssignment(p, sub).bus)
+                        : !sub.assigned_bus)
+                    : (sub.people?.length
+                        ? sub.people.some(
+                            p => (getEffectiveBusAssignment(p, sub).bus || '').toLowerCase() === busFilter.toLowerCase()
+                        )
+                        : (sub.assigned_bus || '').toLowerCase() === busFilter.toLowerCase()));
 
-            return matchesSearch && matchesStatus;
+            return matchesSearch && matchesStatus && matchesBus;
         })
         .sort((a, b) => {
             if (sortField === 'date') {
@@ -454,6 +553,11 @@ export default function AdminDashboardPage() {
                 {/* Stats Panel */}
                 <AdminStats submissions={submissions}/>
 
+                {/* Bus & Stop Assignment Breakdown (when buses are configured for the picnic) */}
+                {hasConfiguredBuses && (
+                    <BusAssignmentStats submissions={submissions} picnicId={selectedPicnicId}/>
+                )}
+
                 {/* Analytics Section (Side-by-Side Cards) */}
                 {(() => {
                     const showResidentialAreaStats =
@@ -487,7 +591,7 @@ export default function AdminDashboardPage() {
               </span>
                             <input
                                 type="text"
-                                placeholder="Search by name, mobile, or area..."
+                                placeholder={hasConfiguredBuses ? 'Search by name, mobile, area, bus, or stop...' : 'Search by name, mobile, or area...'}
                                 value={searchQuery}
                                 onChange={(e) => startTransition(() => setSearchQuery(e.target.value))}
                                 className="w-full pl-12 pr-10 py-3 bg-white border border-stone-200 rounded-2xl text-sm placeholder-stone-400 focus:ring-4 focus:ring-primary/10 focus:border-primary transition-all duration-150"
@@ -536,6 +640,30 @@ export default function AdminDashboardPage() {
                                     </button>
                                 ))}
                             </div>
+
+                            {/* Bus Filter Dropdown */}
+                            {hasConfiguredBuses && (
+                                <div className="flex items-center gap-1.5 bg-white border border-stone-200 rounded-xl px-3 py-2 shrink-0">
+                                    <VehicleBus20Regular className="w-4 h-4 text-primary shrink-0"/>
+                                    <label htmlFor="admin-bus-filter" className="sr-only">
+                                        Filter by assigned bus
+                                    </label>
+                                    <select
+                                        id="admin-bus-filter"
+                                        value={busFilter}
+                                        onChange={(e) => startTransition(() => setBusFilter(e.target.value))}
+                                        className="bg-transparent text-xs font-bold text-stone-700 focus:outline-none cursor-pointer"
+                                    >
+                                        <option value="all">All Buses</option>
+                                        <option value="unassigned">Unassigned</option>
+                                        {configuredBuses.map((bus) => (
+                                            <option key={bus.id} value={bus.name}>
+                                                {bus.name}
+                                            </option>
+                                        ))}
+                                    </select>
+                                </div>
+                            )}
 
                             {/* Sort Selector */}
                             {/*<div className="flex items-center gap-2 shrink-0">*/}
@@ -649,6 +777,7 @@ export default function AdminDashboardPage() {
                                     <th className="py-4.5 px-6">Paid Amount</th>
                                     <th className="py-4.5 px-6">Receipt</th>
                                     <th className="py-4.5 px-6">Status</th>
+                                    {hasConfiguredBuses && <th className="py-4.5 px-6">Bus &amp; Stop</th>}
                                     <th className="py-4.5 px-6 text-center">Actions</th>
                                 </tr>
                                 </thead>
@@ -738,6 +867,100 @@ export default function AdminDashboardPage() {
                                                     </span>
                                                 </div>
                                             </td>
+                                            {hasConfiguredBuses && (
+                                                <td className="py-4 px-6" onClick={(e) => e.stopPropagation()}>
+                                                    {sub.status === 'verified' ? (() => {
+                                                        const rowBus = sub.assigned_bus || '';
+                                                        const rowStop = sub.boarding_stop || '';
+                                                        const rowStops = getBusStops(rowBus, selectedPicnicConfig);
+                                                        const isSavingRowBus = Boolean(savingBusIds[sub.id]);
+                                                        const personOverrideCounts: Record<string, number> = {};
+                                                        (sub.people || []).forEach(p => {
+                                                            const overrideBus = (p.assigned_bus || '').trim();
+                                                            if (overrideBus) {
+                                                                personOverrideCounts[overrideBus] =
+                                                                    (personOverrideCounts[overrideBus] || 0) + 1;
+                                                            }
+                                                        });
+                                                        const overrideSummary = Object.entries(personOverrideCounts)
+                                                            .map(([busName, count]) => `${count} ${busName}`)
+                                                            .join(', ');
+
+                                                        return (
+                                                            <div className="flex flex-col gap-1.5 min-w-40 max-w-48">
+                                                                <select
+                                                                    aria-label={`Assigned bus for ${person1.name}`}
+                                                                    value={rowBus}
+                                                                    disabled={isSavingRowBus}
+                                                                    onChange={(e) => {
+                                                                        const nextBus = e.target.value;
+                                                                        const nextStops = getBusStops(nextBus, selectedPicnicConfig);
+                                                                        const keepStop = nextStops.includes(rowStop) ? rowStop : null;
+                                                                        void handleUpdateBusAssignment(sub.id, nextBus || null, keepStop).catch(() => {});
+                                                                    }}
+                                                                    className={`w-full px-2.5 py-1.5 rounded-lg border text-xs font-bold focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:opacity-50 ${
+                                                                        rowBus
+                                                                            ? rowStops.length === 0
+                                                                                ? 'bg-stone-100 border-stone-300 text-stone-800'
+                                                                                : 'bg-sky-50/70 border-sky-200 text-sky-900'
+                                                                            : 'bg-white border-stone-200 text-stone-500'
+                                                                    }`}
+                                                                >
+                                                                    <option value="">Unassigned</option>
+                                                                    {configuredBuses.map((bus) => (
+                                                                        <option key={bus.id} value={bus.name}>
+                                                                            {bus.name}
+                                                                        </option>
+                                                                    ))}
+                                                                </select>
+
+                                                                {rowBus && rowStops.length > 0 && (
+                                                                    <select
+                                                                        aria-label={`Boarding stop for ${person1.name}`}
+                                                                        value={rowStop}
+                                                                        disabled={isSavingRowBus}
+                                                                        onChange={(e) => {
+                                                                            void handleUpdateBusAssignment(
+                                                                                sub.id,
+                                                                                rowBus,
+                                                                                e.target.value || null
+                                                                            ).catch(() => {});
+                                                                        }}
+                                                                        className={`w-full px-2.5 py-1 rounded-lg border text-[11px] font-semibold focus:outline-none focus:ring-2 focus:ring-primary/20 cursor-pointer disabled:opacity-50 ${
+                                                                            rowStop
+                                                                                ? 'bg-white border-stone-200 text-stone-800'
+                                                                                : 'bg-amber-50/60 border-amber-200 text-amber-800'
+                                                                        }`}
+                                                                    >
+                                                                        <option value="">Select stop…</option>
+                                                                        {rowStops.map((stop) => (
+                                                                            <option key={stop} value={stop}>
+                                                                                {stop}
+                                                                            </option>
+                                                                        ))}
+                                                                        {rowStop && !rowStops.includes(rowStop) && (
+                                                                            <option value={rowStop}>{rowStop}</option>
+                                                                        )}
+                                                                    </select>
+                                                                )}
+
+                                                                {overrideSummary && (
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => setSelectedSubmission(sub)}
+                                                                        title="Individual attendee bus overrides set — click to edit in details"
+                                                                        className="text-left text-[10px] font-bold px-2 py-0.5 rounded bg-violet-50 text-violet-700 border border-violet-200/80 hover:bg-violet-100 transition-colors cursor-pointer truncate"
+                                                                    >
+                                                                        Individual: {overrideSummary}
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                        );
+                                                    })() : (
+                                                        <span className="text-xs text-stone-300 font-mono">—</span>
+                                                    )}
+                                                </td>
+                                            )}
                                             <td className="py-4 px-6 text-right" onClick={(e) => e.stopPropagation()}>
                                                 <div className="flex items-center justify-end gap-1.5">
                                                     <button
@@ -780,6 +1003,7 @@ export default function AdminDashboardPage() {
                     onClose={() => setSelectedSubmission(null)}
                     onUpdateStatus={handleUpdateStatus}
                     onUpdatePeople={handleUpdatePeople}
+                    onUpdateBusAssignment={handleUpdateBusAssignment}
                     onViewScreenshot={(url, name) => setScreenshotPreview({url, name})}
                 />
             )}
